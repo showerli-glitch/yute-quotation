@@ -59,7 +59,7 @@ await page.selectOption('#cash-item-kind', 'lease');
 await page.fill('#cash-item-name', 'GOLF R 租金');
 await page.fill('#cash-item-monthly', '');
 await page.click('button[onclick="cashSaveItem()"]');
-check('租賃沒填每期金額 → 拒絕', (await lastToast(page)) === '租賃請填每期金額');
+check('租賃沒填每期金額 → 拒絕', (await lastToast(page)) === '租賃請填每期金額（只填數字，例：63,760）');
 await page.evaluate(() => { cashEditingItemId = null; cashRender(); });
 
 // add a private account excluded from the total, and a manual reserve
@@ -97,7 +97,6 @@ await page.evaluate(() => { const i = CASH_ITEMS.find(x => x.name === 'GLB'); co
 await page.click('button[onclick="cashOpenSettle()"]');
 const settleUi = await page.evaluate(() => ({ open: document.getElementById('modal-cash-settle').classList.contains('open'), text: document.getElementById('cash-settle-body').innerText, moves: !!document.getElementById('cash-settle-moves-ok') }));
 check('本期結算視窗：列出餘額日期、四個數字，沒有新的收付款', settleUi.open && settleUi.text.includes('餘額日期 2026-10-01') && settleUi.text.includes('自有資金') && settleUi.text.includes('可動用金額') && settleUi.text.includes('沒有新的收付款') && !settleUi.moves, settleUi);
-await page.fill('#cash-settle-date', '2026-10-01');
 await page.fill('#cash-settle-note', 'QA第一期');
 await page.click('#cash-settle-submit');
 const r1 = await page.evaluate(() => {
@@ -112,7 +111,7 @@ const r1 = await page.evaluate(() => {
     expBilled: RECEIVABLES.filter(x => !(x.collectAmt > 0 || x.collectDate) && Number(x.invoiceAmt || 0) > 0 && x.invoiceDate).reduce((s, x) => s + receivableExpectedAmount(x), 0),
     snaps: CASH_SNAPSHOTS.length, toast: window.__toasts[window.__toasts.length - 1] };
 });
-check('確認結算：建立一期並提示', r1.snaps === 1 && r1.toast === '已完成 2026-10-01 結算 ✓', r1);
+check('確認結算：建立一期並提示', r1.snaps === 1 && r1.toast === '已完成 2026-10-13 結算 ✓', r1);
 check('儲存銀行餘額後沒有未存金額，提示不再顯示還沒存', await page.evaluate(() => cashPendingDrafts() === 0 && !document.getElementById('cash-draft-hint').innerText.includes('還沒存') && !document.querySelector('[id^="cash-val-"]').style.borderColor));
 check('租賃自動扣期：10/1 登錄 765,120，過了 10/5 扣款日 → 701,360', r1.m340 === 765120 - 63760, { m340: r1.m340 });
 check('銀行帳戶合計不含「不計入」的私人帳戶', r1.bank === 5600000 && !r1.privateShown, { bank: r1.bank });
@@ -229,7 +228,6 @@ check('餘額儲存後又記收款：上方提醒銀行餘額可能要重新登�
 await page.click('button[onclick="cashOpenSettle()"]');
 const lateUi = await page.evaluate(() => ({ text: document.getElementById('cash-settle-body').innerText, box: !!document.getElementById('cash-settle-moves-ok') }));
 check('結算視窗列出那筆收款，要勾選確認', lateUi.box && lateUi.text.includes(`收款 #${late.id}`) && lateUi.text.includes('+$88,000'), lateUi);
-await page.fill('#cash-settle-date', '2026-10-13');
 await page.click('#cash-settle-submit');
 check('沒勾確認不能結算', (await lastToast(page)) === '請確認餘額儲存後的收付款都已反映在銀行餘額，或先更新銀行餘額' && (await page.evaluate(() => CASH_SNAPSHOTS.length)) === 1);
 await page.check('#cash-settle-moves-ok');
@@ -241,8 +239,8 @@ await page.fill('#cash-snap-date', '2026-12-31');
 await page.click('button[onclick="cashSaveBalances()"]');
 const futBal = await lastToast(page);
 await page.fill('#cash-snap-date', '2026-10-13');
-await page.evaluate(() => { cashOpenSettle(); document.getElementById('cash-settle-date').value = '2026-12-31'; const b = document.getElementById('cash-settle-moves-ok'); if (b) b.checked = true; cashConfirmSettle(); });
-check('餘額日期、結算日都不能是未來日期', futBal === '餘額日期不能是未來日期' && (await lastToast(page)) === '結算日不能是未來日期' && (await page.evaluate(() => CASH_SNAPSHOTS.length)) === 2);
+const settleDate = await page.evaluate(() => { cashOpenSettle(); const el = document.getElementById('cash-settle-date'); return { disabled: el.disabled, readOnly: el.readOnly, value: el.value }; });
+check('餘額日期不能是未來日期；結算日固定當天、不能改', futBal === '餘額日期不能是未來日期' && settleDate.disabled && settleDate.readOnly && settleDate.value === '2026-10-13' && (await page.evaluate(() => CASH_SNAPSHOTS.length)) === 2, settleDate);
 await page.evaluate(() => closeModal('modal-cash-settle'));
 
 const keepEst = await page.evaluate(() => JSON.stringify(CASH_ESTIMATES.map(e => [e.id, e.caseCode, e.finalRevenue, e.finalCost])));

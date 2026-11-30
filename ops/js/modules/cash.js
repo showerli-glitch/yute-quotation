@@ -171,6 +171,16 @@ function cashMoney(value) {
   return `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('zh-TW')}`;
 }
 
+// 存檔用的嚴格解析：只接受數字（可有千分位、小數、$、前面的負號），全形數字轉半形。
+// 「30萬」這種看不懂的、空白的都不接受（以前「30萬」會存成 30、空白會存成 0）。
+function cashParseStrict(value) {
+  const raw = String(value ?? '').trim();
+  const text = raw.replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).replace(/[,，\s$＄]/g, '').replace(/^－/, '-');
+  if (!text) return { ok: false, blank: true, raw };
+  if (!/^-?\d+(\.\d+)?$/.test(text)) return { ok: false, blank: false, raw };
+  return { ok: true, value: Math.round(Number(text)), raw };
+}
+
 function cashParse(value) {
   const n = Number(String(value ?? '').replace(/,/g, '').replace(/[^\d.\-]/g, ''));
   return Number.isFinite(n) ? Math.round(n) : 0;
@@ -314,9 +324,10 @@ function cashEstimateRun(items) {
 // 營所稅：今年全部發票（含稅）× 分潤儀表的營所稅率（預設 3%）− 今年已繳（暫繳）；1–5 月結算申報前，前一年也照同樣算。
 // 各個案結算時預留的營所稅已經留在公司，不再另外扣；分潤結算的「正式預留」多出來的部分是賺的，不算要繳。
 function cashVatRows(today = cashToday()) {
-  const year = today.slice(0, 4);
+  const thisYear = Number(today.slice(0, 4));
   const paidRows = TAX_LIABILITIES.filter(r => r.taxType === '營業稅' && r.status === 'paid');
-  return [1, 3, 5, 7, 9, 11].map(m => {
+  // 去年的期別也要看：11–12 月那期要到今年 1/15 才申報，跨年後不能提早消失。
+  return [thisYear - 1, thisYear].flatMap(year => [1, 3, 5, 7, 9, 11].map(m => {
     const period = `${year}-${String(m).padStart(2, '0')}~${String(m + 1).padStart(2, '0')}`;
     const invoices = RECEIVABLES.filter(r => Number(r.invoiceAmt || 0) !== 0 && taxVatPeriodKey(r.invoiceDate) === period);
     const reserve = invoices.reduce((s, r) => s + taxVatReserve(r.invoiceAmt), 0);
@@ -325,7 +336,7 @@ function cashVatRows(today = cashToday()) {
     // 登錄過繳納的期別已經申報完（實繳＝銷項−進項）；已過申報期限沒有繳納紀錄的，是進項比銷項多不用繳。
     const filed = paid > 0.5 || due < today;
     return { period, reserve, paid, due, owed: filed ? 0 : reserve, overdueUnrecorded: false };
-  }).filter(r => r.owed > 0.5);
+  })).filter(r => r.owed > 0.5);
 }
 
 function cashIncomeTax(today = cashToday()) {
@@ -577,11 +588,11 @@ function cashSaveItem() {
   const fields = {
     kind, name, note: v('cash-item-note').trim(),
     include: document.getElementById('cash-item-include')?.checked !== false,
-    monthlyPayment: kind === 'lease' ? cashParse(v('cash-item-monthly')) : 0,
+    monthlyPayment: kind === 'lease' ? (cashParseStrict(v('cash-item-monthly')).ok ? cashParseStrict(v('cash-item-monthly')).value : NaN) : 0,
     payDay: kind === 'lease' ? Math.min(Math.max(parseInt(v('cash-item-payday')) || 1, 1), 28) : undefined,
     lastPayMonth: kind === 'lease' ? v('cash-item-last') : undefined,
   };
-  if (kind === 'lease' && !fields.monthlyPayment) { showToast('租賃請填每期金額', 'error'); return; }
+  if (kind === 'lease' && !(fields.monthlyPayment > 0)) { showToast('租賃請填每期金額（只填數字，例：63,760）', 'error'); return; }
   const existing = cashEditingItemId !== 'new' ? CASH_ITEMS.find(i => String(i.id) === String(cashEditingItemId)) : null;
   if (existing) {
     const before = auditClone(existing);
@@ -613,11 +624,13 @@ function cashDeleteItem(id) {
 
 function cashSaveSettings() {
   if (!cashRequire()) return;
+  const draw = cashParseStrict(document.getElementById('cash-set-draw')?.value);
+  if (!draw.ok || draw.value < 0) { showToast(draw.blank ? '請填老闆每月領款（沒有就填 0）' : `老闆每月領款「${draw.raw}」看不懂，請只填數字（例：200,000）`, 'error'); return; }
   const before = { ...CASH_SETTINGS };
   CASH_SETTINGS = {
     ...CASH_SETTINGS,
     reserveMonths: Math.min(Math.max(parseInt(document.getElementById('cash-set-months')?.value) || 0, 0), 24),
-    ownerMonthlyDraw: Math.max(0, cashParse(document.getElementById('cash-set-draw')?.value)),
+    ownerMonthlyDraw: draw.value,
   };
   recordAuditLog('update', 'cashSettings', 'settings', before, { ...CASH_SETTINGS }, { targetLabel: '資金試算安全水位', riskLevel: 'medium' });
   saveData();
@@ -630,12 +643,24 @@ function cashSaveBalances() {
   if (!cashRequire()) return;
   const date = document.getElementById('cash-snap-date')?.value || cashToday();
   if (date > cashToday()) { showToast('餘額日期不能是未來日期', 'error'); return; }
-  const before = auditClone(CASH_ITEMS);
-  const savedAt = new Date().toISOString();
+  const parsed = {};
+  const errors = [];
   CASH_ITEMS.forEach(i => {
     const el = document.getElementById(`cash-val-${i.id}`);
     if (!el) return;
-    const value = cashParse(el.value);
+    const p = cashParseStrict(el.value);
+    const bad = msg => { errors.push(msg); el.style.borderColor = 'var(--error)'; };
+    if (p.blank) return bad(`「${i.name}」沒填金額（沒有就填 0）`);
+    if (!p.ok) return bad(`「${i.name}」的「${p.raw}」看不懂，請只填數字（例：300,000）`);
+    if (p.value < 0 && i.kind !== 'account') return bad(`「${i.name}」不能是負數`);
+    parsed[i.id] = p.value;
+  });
+  if (errors.length) { showToast(errors[0] + (errors.length > 1 ? `（還有 ${errors.length - 1} 項）` : ''), 'error'); return; }
+  const before = auditClone(CASH_ITEMS);
+  const savedAt = new Date().toISOString();
+  CASH_ITEMS.forEach(i => {
+    if (!Object.prototype.hasOwnProperty.call(parsed, i.id)) return;
+    const value = parsed[i.id];
     if (i.kind === 'lease') {
       if (value !== cashLeaseRemaining(i)) { i.amount = value; i.asOfDate = date; }
     } else {
@@ -721,7 +746,7 @@ function cashOpenSettle() {
     </div>
     ${moveList}
     <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">
-      <label style="font-size:11px;color:var(--text3)">結算日<br><input class="form-input" id="cash-settle-date" type="date" value="${r.today}" max="${r.today}"></label>
+      <label style="font-size:11px;color:var(--text3)">結算日（固定當天）<br><input class="form-input" id="cash-settle-date" type="date" value="${r.today}" min="${r.today}" max="${r.today}" readonly disabled></label>
       <label style="font-size:11px;color:var(--text3);flex:1;min-width:200px">備註<br><input class="form-input" id="cash-settle-note" placeholder="例：11 月底結算，帳已核對"></label>
     </div>`;
   document.getElementById('cash-settle-body').dataset.moves = String(moves.length);
@@ -732,8 +757,8 @@ function cashConfirmSettle() {
   if (!cashRequire()) return;
   const pending = cashPendingDrafts() + cashPendingEstDrafts();
   if (pending) { showToast(`有 ${pending} 項金額還沒儲存，請先儲存`, 'error'); return; }
-  const date = document.getElementById('cash-settle-date')?.value || cashToday();
-  if (date > cashToday()) { showToast('結算日不能是未來日期', 'error'); return; }
+  // 結算存的是現在算出來的數字，日期一律用當天（不能補登過去的期別，免得把今天的數字標成過去的日期）。
+  const date = cashToday();
   const savedAt = cashBalanceSavedAt();
   const moves = cashMovesSince(savedAt);
   if (moves.length && !document.getElementById('cash-settle-moves-ok')?.checked) { showToast('請確認餘額儲存後的收付款都已反映在銀行餘額，或先更新銀行餘額', 'error'); return; }
@@ -779,8 +804,10 @@ function cashSaveEstimate(code) {
   const rRaw = String(rEl?.value ?? '').trim();
   const cRaw = String(cEl?.value ?? '').trim();
   if (rRaw === '' || cRaw === '') { showToast('請填「預估還可收」和「預估還要付」（沒有就填 0）', 'error'); return; }
-  const remR = cashParse(rRaw);
-  const remC = cashParse(cRaw);
+  const pR = cashParseStrict(rRaw), pC = cashParseStrict(cRaw);
+  if (!pR.ok || !pC.ok) { showToast(`預估金額「${!pR.ok ? rRaw : cRaw}」看不懂，請只填數字（例：300,000）`, 'error'); return; }
+  const remR = pR.value;
+  const remC = pC.value;
   if (remR < 0 || remC < 0) { showToast('預估金額不能是負數', 'error'); return; }
   const a = cashCaseActuals(c);
   const existing = cashEstimateRow(code);
@@ -865,6 +892,9 @@ function cashRender() {
   const snaps = cashSortedSnapshots();
   const last = snaps[0];
   const diff = last ? r.own - (Number(last.own) || 0) : null;
+  // 今日可動用：只用已登錄的銀行餘額，扣掉所有還沒付的和安全水位；已開發票未收、預估還可收都不算。
+  const todayBank = r.lines.filter(l => l.group === '銀行帳戶').reduce((t, l) => t + l.amount, 0);
+  const todayAvailable = todayBank - r.liabilities - r.safety;
   const kpi = (label, value, sub, color = 'var(--text)') => `<div class="kpi-card"><div class="kpi-label">${label}</div><div class="kpi-val" style="font-size:20px;color:${color}">${value}</div><div class="kpi-sub">${sub}</div></div>`;
   const warnings = [];
   if (!CASH_ITEMS.length) warnings.push(`還沒有資金項目。<button class="btn btn-primary btn-sm" onclick="cashCreateDefaults()">建立預設項目</button>（5 個公司帳戶、玉山借款；車租期票由應付帳款「期票分期」自動帶入）`);
@@ -968,7 +998,8 @@ function cashRender() {
     <div class="profit-kpi-grid" style="margin-bottom:14px">
       ${kpi('自有資金', cashMoney(r.own), `銀行餘額 − 還沒付的 ＋ 還沒收的`, r.own < 0 ? 'var(--error)' : 'var(--success)')}
       ${kpi('安全水位', cashMoney(r.safety), `${r.months} 個月 ×（公司開銷月均 ${cashMoney(r.overhead.average)} ＋ 老闆每月 ${cashMoney(r.ownerDraw)}）`)}
-      ${kpi('可動用金額', cashMoney(r.available), r.available < 0 ? '低於安全水位，先不要動用' : '自有資金扣掉安全水位後', r.available < 0 ? 'var(--error)' : 'var(--accent)')}
+      ${kpi('可動用金額', cashMoney(r.available), `${r.available < 0 ? '低於安全水位，先不要動用' : '自有資金扣掉安全水位後'}；含還沒收的 ${cashMoney(r.assets - todayBank)}`, r.available < 0 ? 'var(--error)' : 'var(--accent)')}
+      ${kpi('今日可動用', cashMoney(todayAvailable), `只看銀行：銀行 ${cashMoney(todayBank)} − 還沒付的 ${cashMoney(r.liabilities)} − 安全水位 ${cashMoney(r.safety)}（不算還沒收的）`, todayAvailable < 0 ? 'var(--error)' : 'var(--accent)')}
       ${kpi('與上次結算差額', diff == null ? '—' : cashMoney(diff), last ? `上次結算 ${cashEsc(last.date)} 自有資金 ${cashMoney(last.own)}（2026-11-30 前的結算是舊算法）` : '結算過一次後才有比較', diff == null ? 'var(--text3)' : diff < 0 ? 'var(--error)' : 'var(--success)')}
     </div>
     <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;margin-bottom:16px">
