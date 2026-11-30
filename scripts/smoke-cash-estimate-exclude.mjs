@@ -1,0 +1,79 @@
+// 資金試算「含預估利潤」可個別排除未結算個案 (claude/cash-estimate-exclude)：
+// 未結算個案預估表每列有「列入」勾選；取消勾選的個案在「含預估利潤」整案排除（跟保守一樣），
+// 列入但沒填預估的照目前數字估（還可收＝已開票未收、還要付＝0）。保守算法不受影響。
+// Mock cloud only; never touches production.
+//
+// Run:  PLAYWRIGHT_CORE=/tmp/ops-smoke/node_modules/playwright-core/index.mjs \
+//         node scripts/smoke-cash-estimate-exclude.mjs <label> <rootDir> <port> <out.json>
+import { createHarness } from './smoke-lib.mjs';
+
+const [label, rootDir, portArg, outJson] = process.argv.slice(2);
+const H = await createHarness({ label, rootDir, port: Number(portArg) });
+const { check, newContext, openApp, waitReady, waitSynced, nav } = H;
+const D = 'YT-QA-2026-081';  // 尾聲：已收 50 萬、已開票未收 10 萬、已付 30 萬
+const E = 'YT-QA-2026-082';  // 剛開始：已收訂金 30 萬、已付 5 萬
+const close = (a, b) => Math.abs(a - b) < 1;
+
+H.setScenario('A-owner(shower)');
+const ctx = await newContext('shower.li@yutesign.com', { fixedTime: new Date('2026-11-30T15:00:00+08:00') });
+const page = await openApp(ctx);
+page.on('dialog', d => d.accept());
+await page.evaluate(({ D, E }) => {
+  CASES.push({ code: D, name: 'QA尾聲案', status: '進行中', amount: 700000, person: '李鎮宇', profitSplit: '三人' });
+  RECEIVABLES.push({ id: rvNextId++, case: D, caseName: 'QA尾聲案', item: '一期', collectAmt: 500000, collectDate: '2026-09-01', invoiceAmt: 500000, invoiceDate: '2026-09-01', status: 'collected' });
+  RECEIVABLES.push({ id: rvNextId++, case: D, caseName: 'QA尾聲案', item: '尾款', receivableAmt: 100000, invoiceAmt: 100000, invoiceDate: '2026-11-20', status: 'pending' });
+  PAYABLES.push({ id: pyNextId++, case: D, caseName: 'QA尾聲案', vendor: 'QA廠商', summary: '工程', amount: 300000, status: 'paid', doneDate: '2026-09-10', paymentType: 'vendor' });
+  CASES.push({ code: E, name: 'QA新店新案', status: '進行中', amount: 3000000, person: '李鎮宇', profitSplit: '三人' });
+  RECEIVABLES.push({ id: rvNextId++, case: E, caseName: 'QA新店新案', item: '訂金', collectAmt: 300000, collectDate: '2026-11-15', invoiceAmt: 300000, invoiceDate: '2026-11-15', status: 'collected' });
+  PAYABLES.push({ id: pyNextId++, case: E, caseName: 'QA新店新案', vendor: 'QA廠商', summary: '拆除', amount: 50000, status: 'paid', doneDate: '2026-11-20', paymentType: 'vendor' });
+  saveData();
+}, { D, E });
+await nav(page, 'cash');
+
+const state = () => page.evaluate(({ D, E }) => {
+  const r = cashCompute();
+  const row = code => { const tr = document.querySelector(`#cash-container tr[data-cash-case="${code}"]`); return tr ? { checked: tr.querySelector('.cash-est-include').checked, text: tr.innerText, bg: tr.style.background } : null; };
+  const x = code => r.open.find(o => o.c.code === code);
+  return { safeOwn: r.own, estOwn: r.estimate.own, complete: r.complete, excl: [...(CASH_SETTINGS.estimateExclude || [])],
+    d: { asIs: x(D).e?.asIs, gross: x(D).e?.gross, excluded: x(D).excluded }, e: { asIs: x(E).e?.asIs, gross: x(E).e?.gross, excluded: x(E).excluded },
+    rowD: row(D), rowE: row(E), btn: document.getElementById('cash-mode-est').textContent,
+    hold: r.estimate.lines.find(l => l.label.startsWith('排除個案淨收款')), summary: document.getElementById('cash-est-summary').innerText };
+}, { D, E });
+
+const s0 = await state();
+const dGross = 600000 - 300000 - 500000 / 1.05 * 0.05 / 2 - 100000 / 1.05 * 0.05 / 2;
+check('預設全部列入：沒填預估的尾聲案照目前數字估（收 50 萬＋已開票 10 萬−成本 30 萬−稅）', s0.d.asIs === true && close(s0.d.gross, dGross) && s0.rowD.checked && s0.rowD.text.includes('照目前數字'), { d: s0.d, row: s0.rowD });
+check('沒有排除任何個案：照結算規則（complete），明細按鍵只寫「含預估利潤」，沒有「排除個案淨收款」', s0.complete && s0.btn === '含預估利潤' && !s0.hold && !s0.excl.length, { complete: s0.complete, btn: s0.btn, excl: s0.excl });
+
+await page.click(`#cash-container tr[data-cash-case="${E}"] .cash-est-include`);
+const s1 = await state();
+check('取消勾選新店新案：存進設定、整案排除，列變灰並標「不列入」', s1.excl.includes(E) && s1.e.excluded && s1.e.gross === undefined && !s1.rowE.checked && s1.rowE.text.includes('不列入') && s1.rowE.text.includes('排除') && !!s1.rowE.bg, { excl: s1.excl, e: s1.e, row: s1.rowE });
+check('含預估利潤多一行「排除個案淨收款」列出新店新案 $250,000；按鍵寫「排除 1 案」；說明列出排除的個案', !!s1.hold && s1.hold.detail.includes('QA新店新案 $250,000') && s1.btn === '含預估利潤（排除 1 案）' && s1.summary.includes('不列入預估 1 案（QA新店新案）') && !s1.complete, { hold: s1.hold, btn: s1.btn });
+check('保守算法不受影響', s1.safeOwn === s0.safeOwn, { before: s0.safeOwn, after: s1.safeOwn });
+check('有留修改紀錄', await page.evaluate(() => AUDIT_LOGS[0].targetType === 'cashSettings' && AUDIT_LOGS[0].targetLabel.includes('排除預估：QA新店新案')));
+
+// 排除中也可以先填預估，填了還是排除；重新勾選才用
+await page.fill(`#cash-est-r-${E}`, '2,700,000');
+await page.fill(`#cash-est-c-${E}`, '2,100,000');
+await page.click(`button[onclick="cashSaveEstimate('${E}')"]`);
+const s2 = await state();
+check('排除中填預估：預估存下來、仍然排除，列上標「不列入（預估保留）」', s2.e.excluded && s2.rowE.text.includes('不列入（預估保留）') && await page.evaluate(E => !!cashEstimateRow(E) && document.getElementById(`cash-est-r-${E}`).value === '2,700,000', E), s2.rowE);
+await page.click(`#cash-container tr[data-cash-case="${E}"] .cash-est-include`);
+const s3 = await state();
+const eGross = 3000000 - 2150000 - 3000000 / 1.05 * 0.05 / 2;
+check('重新勾選：改用填的預估（不是照目前數字），回到沒有排除', !s3.e.excluded && s3.e.asIs !== true && close(s3.e.gross, eGross) && !s3.excl.includes(E) && s3.complete, { e: s3.e, excl: s3.excl });
+
+await page.click(`#cash-container tr[data-cash-case="${E}"] .cash-est-include`);
+await page.evaluate(() => { if (!CASH_ITEMS.length) cashCreateDefaults(); cashDrafts = {}; cashOpenSettle(); });
+const settle = await page.evaluate(() => document.getElementById('cash-settle-body').innerText);
+check('本期結算的檢查清單列出不列入預估的個案', settle.includes('1 個未結算個案不列入預估（QA新店新案）'), { settle: settle.slice(0, 400), toast: await page.evaluate(() => (window.__toasts || []).slice(-1)[0]) });
+await page.evaluate(() => closeModal('modal-cash-settle'));
+await waitSynced(page);
+await page.reload({ waitUntil: 'load' }); await waitReady(page);
+await nav(page, 'cash');
+const s4 = await state();
+check('重新載入後排除設定還在（雲端同步）', s4.excl.includes(E) && s4.e.excluded && !s4.rowE.checked, s4.excl);
+await ctx.close();
+
+const fails = await H.finish(outJson);
+process.exit(fails ? 1 : 0);
