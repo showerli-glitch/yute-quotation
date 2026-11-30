@@ -383,8 +383,14 @@ function cashCompute() {
     add('liability', '應付', `已開支票未兌現（${checks.length} 張）`, checks.reduce((s, p) => s + (Number(p.amount) || 0), 0),
       shown.join('；') + (checks.length > 6 ? `；…最後一張 ${checks[checks.length - 1].ticket}` : ''), 'auto');
   }
-  add('liability', '應付', `已核准未付（${approved.length} 筆）`, approved.reduce((s, p) => s + (Number(p.amount) || 0), 0), '含已結算未付的分潤結清款', 'auto');
-  add('liability', '應付', `待審核請款（${pending.length} 筆）`, pending.reduce((s, p) => s + (Number(p.amount) || 0), 0), '保守起見一併扣除', 'auto');
+  // 李鎮宇自己的分潤款（已結算未領、預支）是自己的錢，跟未結算個案裡他那一份一樣算在自有資金裡，不當成要付出去的錢。
+  const ownProfit = p => p.profitPerson === 'shower' && ['profit_settlement', 'profit_advance', 'engineering_bonus', 'shareholder_distribution'].includes(p.paymentType);
+  const ownApproved = [...approved, ...pending].filter(ownProfit);
+  const approvedOut = approved.filter(p => !ownProfit(p));
+  const pendingOut = pending.filter(p => !ownProfit(p));
+  add('liability', '應付', `已核准未付（${approvedOut.length} 筆）`, approvedOut.reduce((s, p) => s + (Number(p.amount) || 0), 0),
+    `含已結算未付的分潤結清款${ownApproved.length ? `；李鎮宇自己的分潤未領 ${cashMoney(ownApproved.reduce((s, p) => s + (Number(p.amount) || 0), 0))} 不扣（是自己的錢）` : ''}`, 'auto');
+  add('liability', '應付', `待審核請款（${pendingOut.length} 筆）`, pendingOut.reduce((s, p) => s + (Number(p.amount) || 0), 0), '保守起見一併扣除', 'auto');
   const vat = cashVatRows(today);
   add('liability', '稅金', '預留營業稅', vat.reduce((s, r) => s + r.owed, 0),
     vat.map(r => `${r.period} ${cashMoney(r.owed)}${r.overdueUnrecorded ? '（已過申報期、未登錄繳納）' : ''}`).join('；') || '今年各期都已繳足', 'auto');
@@ -413,7 +419,9 @@ function cashCompute() {
     const word = withFuture ? '預估' : '照目前數字';
     const inc = list.filter(x => x.e);
     const out = list.filter(x => !x.e);
-    const run = cashEstimateRun(list);
+    // 公司開銷只分攤到列入的個案：整案排除的個案已經當成沒有利潤（剩下的錢整筆扣掉），不能再讓它分走開銷，
+    // 不然列入個案的開銷變少、彭連的分潤算多。
+    const run = cashEstimateRun(inc);
     const assetLines = [];
     const lines = [];
     const futureIn = inc.filter(x => x.e.futureUninvoiced > 0.5);
@@ -877,7 +885,7 @@ function cashRender() {
   }).join('') || '<tr><td colspan="10" style="padding:12px;text-align:center;color:var(--text3);font-size:12px">沒有未結算個案</td></tr>';
   const estSummary = r.run
     ? `列入預估的 ${r.open.filter(x => x.e).length} 案（填了預估 ${r.open.filter(x => x.e && !x.e.asIs).length} 案、照目前數字 ${r.asIs.length} 案）：預估毛利 ${cashMoney(r.open.filter(x => x.e).reduce((t, x) => t + x.e.gross, 0))}；${r.people.map(p => `${cashEsc(p.name)} 還要分 ${cashMoney(p.owed)}`).join('、') || '沒有其他人要分'}；<b>李鎮宇${r.complete ? '（含公司保留）' : ''}預估可分 ${cashMoney(r.myShare)}</b>。`
-      + `未結算的公司開銷 ${cashMoney(r.run.overheadTotal)}（${cashEsc(r.run.claimMonths)}）照毛利比例分攤到全部未結算個案（只算到這個月，之後的攤提不算）。`
+      + `未結算的公司開銷 ${cashMoney(r.run.overheadTotal)}（${cashEsc(r.run.claimMonths)}）照毛利比例分攤到列入的個案（只算到這個月，之後的攤提不算；整案排除的個案不分）。`
       + (r.complete ? '已扣彭、連已領薪資和已付分潤款。' : `已扣彭、連已領薪資和已付分潤款。整案排除 ${r.noEstimate.length} 案（${r.noEstimate.map(c => cashEsc(c.name)).join('、')}）：取消「列入」的，和公司先墊、還沒收回又沒填預估的，剩下的淨收款整筆當成不是自己的錢。`)
     : '所有未結算個案都不列入預估，「含預估利潤」和保守一樣。勾選「列入」的個案，會照淨利潤儀表的規則（公司開銷分攤、預留營所稅、扣已付薪資和分潤款）算出每個人預估可分多少。';
 

@@ -51,6 +51,17 @@ const s1 = await state();
 check('取消勾選新店新案：存進設定、整案排除，列變灰並標「不列入」', s1.excl.includes(E) && s1.e.excluded && s1.e.gross === undefined && !s1.rowE.checked && s1.rowE.text.includes('不列入') && s1.rowE.text.includes('排除') && !!s1.rowE.bg, { excl: s1.excl, e: s1.e, row: s1.rowE });
 check('含預估利潤多一行「排除個案淨收款」列出新店新案 $250,000；按鍵寫「排除 1 案」；說明列出排除的個案', !!s1.hold && s1.hold.detail.includes('QA新店新案 $250,000') && s1.btn === `含預估利潤（排除 ${advN + 1} 案）` && s1.summary.includes('QA新店新案') && !s1.complete, { hold: s1.hold, btn: s1.btn });
 check('保守也把新店新案整案排除（照目前數字的保守和含預估用同一份排除名單）', s1.safeOut.includes(E) && !s0.safeOut.includes(E), { before: s0.safeOut, after: s1.safeOut });
+check('排除的個案不分攤公司開銷：含預估利潤的分潤試算只放列入的個案', await page.evaluate(E => { const r = cashCompute(); return !!r.run && !r.run.caseRows.some(x => x.code === E) && r.run.caseRows.length === r.open.filter(x => x.e).length; }, E));
+const own = await page.evaluate(() => {
+  const before = cashCompute();
+  const row = { id: pyNextId++, vendor: '李鎮宇', summary: 'QA分潤結算未領款', amount: 50000, status: 'approved', paymentType: 'profit_settlement', profitPerson: 'shower' };
+  PAYABLES.push(row);
+  const r = cashCompute();
+  const line = r.lines.find(l => l.label.startsWith('已核准未付'));
+  PAYABLES.splice(PAYABLES.indexOf(row), 1);
+  return { same: r.own === before.own && r.estimate.own === before.estimate.own, detail: line.detail };
+});
+check('李鎮宇自己的分潤未領款不扣（是自己的錢），已核准未付的說明有寫', own.same && own.detail.includes('李鎮宇自己的分潤未領 $50,000 不扣'), own);
 check('有留修改紀錄', await page.evaluate(() => AUDIT_LOGS[0].targetType === 'cashSettings' && AUDIT_LOGS[0].targetLabel.includes('排除預估：QA新店新案')));
 
 // 排除中也可以先填預估，填了還是排除；重新勾選才用

@@ -605,22 +605,39 @@ function sfFilterPayableCases() {
 (function sfHookCash() {
   if (typeof window.cashCompute !== 'function') return;
   const original = window.cashCompute;
+  // 李鎮宇本人的股東往來：自有資金本來就是「你的錢」（未結算個案裡你那一份也算在裡面），你欠公司＝自己欠自己，
+  // 計入會重複算；公司代管你的錢也一樣不是要付出去的錢。所以本人的帳戶不進資金試算，只列出來說明。
+  // 其他人：欠公司的照「資金試算計入」設定；公司代管他們的錢（餘額是正的）一律算成不是自己的錢。
+  const isOwner = c => /股東/.test(String(c.name || '')) && String(c.name || '').includes(typeof psPersonName === 'function' ? psPersonName('shower') : '李鎮宇');
   window.cashCompute = function () {
     const r = original.apply(this, arguments);
-    const owed = sfOwedTotals().filter(x => x.l.balanceAll < -0.5);
-    if (!owed.length) return r;
-    const total = Math.round(owed.reduce((s, x) => s - x.l.balanceAll, 0));
+    const rows = sfOwedTotals();
+    const owed = rows.filter(x => !isOwner(x.c) && x.l.balanceAll < -0.5);
+    const held = rows.filter(x => !isOwner(x.c) && x.l.balanceAll > 0.5);
+    const mine = rows.filter(x => isOwner(x.c) && Math.abs(x.l.balanceAll) > 0.5);
     const include = CASH_SETTINGS.includeLoanOwed === true;
+    const total = Math.round(owed.reduce((s, x) => s - x.l.balanceAll, 0));
+    const add = [];
     const list = owed.map(x => `${x.c.name} ${cashMoney(-x.l.balanceAll)}`).join('；');
-    const line = include
-      ? { side: 'asset', group: '股東應還', label: `股東／親友應還（${owed.length} 個帳戶）`, amount: total, detail: `全部付完後還欠公司：${list}`, source: 'auto' }
-      : { side: 'asset', group: '股東應還', label: '股東／親友應還（未計入）', amount: 0, detail: `預估 ${cashMoney(total)}：${list}。何時還、是否還現金未定，到「股東資金往來」可改為計入`, source: 'auto' };
-    // 保守與含預估利潤兩種算法都加上這一行（各自一份明細）。
+    const mineNote = mine.length ? `${mine.map(x => `${x.c.name} ${sfBalanceText(x.l.balanceAll)}`).join('；')}：你自己的往來不計（自己欠自己，已經算在自有資金裡）` : '';
+    if (owed.length) add.push(include
+      ? { side: 'asset', group: '股東應還', label: `股東／親友應還（${owed.length} 個帳戶）`, amount: total, detail: `全部付完後還欠公司：${list}${mineNote ? '。' + mineNote : ''}`, source: 'auto' }
+      : { side: 'asset', group: '股東應還', label: '股東／親友應還（未計入）', amount: 0, detail: `預估 ${cashMoney(total)}：${list}。何時還、是否還現金未定，到「股東資金往來」可改為計入${mineNote ? '。' + mineNote : ''}`, source: 'auto' });
+    else if (mine.length) add.push({ side: 'asset', group: '股東應還', label: '股東往來（不計入）', amount: 0, detail: mineNote, source: 'auto' });
+    const heldTotal = Math.round(held.reduce((s, x) => s + x.l.balanceAll, 0));
+    const heldLine = held.length ? { side: 'liability', group: '股東應還', label: `公司代管股東／親友的錢（${held.length} 個帳戶）`, amount: heldTotal,
+      detail: held.map(x => `${x.c.name} ${cashMoney(x.l.balanceAll)}`).join('；') + '：留在公司、還沒付給他們的錢', source: 'auto' } : null;
+    if (!add.length && !heldLine) return r;
+    // 保守與含預估利潤兩種算法都加上這些行（各自一份明細）。
     [r, r.estimate].filter(Boolean).forEach(v => {
       let at = 0;
       v.lines.forEach((l, i) => { if (l.side === 'asset') at = i + 1; });
-      v.lines.splice(at, 0, { ...line });
-      if (include) { v.assets += total; v.own += total; v.available += total; }
+      v.lines.splice(at, 0, ...add.map(l => ({ ...l })));
+      if (heldLine) v.lines.push({ ...heldLine });
+      const delta = (include ? total : 0) - (heldLine ? heldTotal : 0);
+      if (include && owed.length) v.assets += total;
+      if (heldLine) v.liabilities += heldTotal;
+      v.own += delta; v.available += delta;
     });
     return r;
   };

@@ -154,6 +154,26 @@ await page.evaluate(() => sfSetIncludeCash(true));
 const cashOn = await page.evaluate(() => { const r = cashCompute(); const line = r.lines.find(l => l.label.startsWith('股東／親友應還')); return { label: line?.label, amount: line?.amount, assets: r.assets }; });
 check('勾選計入後：應還 956,400 加進可用的錢', cashOn.amount === 956400 && cashOn.assets === cashOff.assets + 956400, { cashOff, cashOn });
 await page.evaluate(() => sfSetIncludeCash(false));
+const heldLine = await page.evaluate(P => {
+  const none = !cashCompute().lines.some(x => x.label.startsWith('公司代管股東／親友的錢'));
+  const c = CASES.find(x => x.code === P); const adj = { id: 'qa-held', date: '2026-11-30', amount: 100000, reason: 'other', note: 'QA' };
+  c.loanAdjustments = [...(c.loanAdjustments || []), adj];
+  const bal = sfLedger(P).balanceAll; const before = cashCompute();
+  const l = before.lines.find(x => x.label.startsWith('公司代管股東／親友的錢'));
+  c.loanAdjustments = c.loanAdjustments.filter(a => a !== adj);
+  return { none, bal, amount: l?.amount, detail: l?.detail };
+}, P);
+check('別人的帳戶全部付完後還有公司代管的錢，才算成不是自己的錢（彭付完支票後是 0，不列；多 10 萬就列 10 萬）', heldLine.none && heldLine.bal === 100000 && heldLine.amount === 100000 && heldLine.detail.includes('QA彭 股東往來 $100,000'), heldLine);
+// 李鎮宇本人的帳戶：自己欠自己，不管有沒有勾「計入」都不加
+const owner = await page.evaluate(L => {
+  const c = CASES.find(x => x.code === L); const oldName = c.name; c.name = '李鎮宇 股東往來';
+  CASH_SETTINGS = { ...CASH_SETTINGS, includeLoanOwed: true };
+  const r = cashCompute(); const line = r.lines.find(l => l.group === '股東應還' && l.side === 'asset');
+  const res = { label: line?.label, amount: line?.amount, detail: line?.detail };
+  c.name = oldName; CASH_SETTINGS = { ...CASH_SETTINGS, includeLoanOwed: false };
+  return res;
+}, L);
+check('李鎮宇本人的往來（欠公司 956,400）就算勾了計入也不加：自己欠自己，已算在自有資金', owner.label === '股東往來（不計入）' && owner.amount === 0 && owner.detail.includes('李鎮宇 股東往來 欠公司 $956,400'), owner);
 
 // 9. 改回銀行匯款：拿掉轉入。
 await page.evaluate(id => { openEditPayableModal(id); document.getElementById('ap-pay-method-bank').checked = true; sfToggleTransfer(); document.getElementById('ap-add-bank').value = '國泰世華 活存 078-03-501213-2'; submitAddPayable(); }, sid);

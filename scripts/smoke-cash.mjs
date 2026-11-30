@@ -163,7 +163,7 @@ const run = await page.evaluate(A => {
   const r = cashCompute();
   const full = r.run.caseRows.find(x => x.code === A);
   const mine = r.open.find(x => x.c.code === A).mine;
-  return { gross: row.gross, eGross: e.gross, fullNet: full.caseNet, allCases: r.run.caseRows.length === cashOpenCases().length, mine, sel: PS_SELECTED_CASES, complete: r.complete,
+  return { gross: row.gross, eGross: e.gross, fullNet: full.caseNet, allCases: r.run.caseRows.length === r.open.filter(x => x.e).length, mine, sel: PS_SELECTED_CASES, complete: r.complete,
     same: RECEIVABLES.length === nR && PAYABLES.length === nP && !RECEIVABLES.some(x => String(x.id).startsWith('cash-est')) && !PAYABLES.some(x => String(x.id).startsWith('cash-est')),
     lines: r.estimate.lines.filter(l => l.group === '未領分潤').map(l => [l.label, l.amount]), myShare: r.myShare,
     out: r.estimate.lines.find(l => l.label.startsWith('預估還要付')), fin: r.estimate.lines.find(l => l.label.startsWith('預估還可收')), noEst: r.estimate.lines.find(l => l.label.startsWith('排除個案淨收款')),
@@ -171,7 +171,7 @@ const run = await page.evaluate(A => {
     adv: Object.fromEntries(r.run.rows.map(p => [p.person, { salary: Number(p.salary) || 0, bonus: Number(p.bonus) || 0, oa: Number(p.outstandingAdjustment) || 0 }])) };
 }, A);
 check('分潤用淨利潤儀表同一套算法：甲案毛利跟預估一致，算完把暫時的收付款拿掉、選取還原', close(run.gross, run.eGross) && run.same && run.sel === null, run);
-check('公司開銷照毛利比例分攤到全部未結算個案；只有部分有預估時，李鎮宇可分＝有預估個案淨利×比例', run.allCases && !run.complete && close(run.mine, run.fullNet * 0.6) && close(run.myShare, run.mine), { mine: run.mine, fullNet: run.fullNet, myShare: run.myShare });
+check('公司開銷只分攤到列入的個案（排除的不分）；李鎮宇可分＝列入個案淨利×比例', run.allCases && !run.complete && close(run.mine, run.fullNet * 0.6) && close(run.myShare, run.mine), { mine: run.mine, fullNet: run.fullNet, myShare: run.myShare });
 const owedExp = p => { const v = run.adv[p]; const avail = run.fullNet * 0.2 - v.salary - v.bonus; return Math.round(Math.max(0, avail - Math.min(Math.max(0, avail), v.oa))); };
 check('部分有預估：彭、連只算有預估個案的分潤，扣已領薪資和已付分潤款；還要付 148 萬、未開票還可收 120 萬，沒填預估的照保守排除', JSON.stringify(run.lines) === JSON.stringify([['彭俞豪 預估分潤', owedExp('peng')], ['連星羽 預估分潤', owedExp('lien')]]) && run.out.detail.includes('QA資金甲 $1,480,000') && run.fin.detail.includes('QA資金甲 $1,200,000') && !!run.noEst && !run.noEst.detail.includes('QA資金甲') && close(run.tax.amount - Number(run.tax.detail.match(/已結算未繳 \$([\d,]+)/)[1].replace(/,/g, '')), Math.round(run.estTax)), run);
 const full = await page.evaluate(A => {
@@ -207,7 +207,7 @@ check('有個案預估打了沒存時不能結算', (await lastToast(page)) === 
 await page.evaluate(C => { delete cashDrafts[`estR:${C}`]; cashRender(); }, C);
 await page.click('#cash-mode-est');
 const modeText = await page.evaluate(() => ({ t: document.getElementById('cash-container').innerText, mode: cashLineMode }));
-check('明細切到「含預估利潤」：看得到預估還要付、預估分潤；KPI 兩種數字都有', modeText.mode === 'est' && modeText.t.includes('預估還要付') && modeText.t.includes('預估分潤') && modeText.t.includes('自有資金（保守）') && modeText.t.includes('含預估利潤') && modeText.t.includes('預估可分') && modeText.t.includes('照毛利比例分攤到全部未結算個案'), modeText.t.slice(0, 400));
+check('明細切到「含預估利潤」：看得到預估還要付、預估分潤；KPI 兩種數字都有', modeText.mode === 'est' && modeText.t.includes('預估還要付') && modeText.t.includes('預估分潤') && modeText.t.includes('自有資金（保守）') && modeText.t.includes('含預估利潤') && modeText.t.includes('預估可分') && modeText.t.includes('照毛利比例分攤到列入的個案'), modeText.t.slice(0, 400));
 await page.click('#cash-mode-safe');
 // 成本控制表多一欄預估毛利（只有老闆／財務）
 await nav(page, 'profit');
