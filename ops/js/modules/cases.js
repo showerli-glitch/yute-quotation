@@ -141,7 +141,7 @@ function closeCaseIfReady(caseCode) {
     : `確定將「${c.name}」標記為結案？`;
   if (!confirm(msg)) return;
   c.status = '結案';
-  c.closedDate = new Date().toISOString().slice(0,10);
+  c.closedDate = localDateKey(); // 台灣時間的今天（toISOString 是 UTC，早上 8 點前會記成前一天）
   touchRowMeta(c);
   renderCases();
   renderProfit();

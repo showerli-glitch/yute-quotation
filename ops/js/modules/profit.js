@@ -333,12 +333,23 @@ function renderProfit() {
       '尚無當案費用明細',
       `費用 ${money(expenseTotal)}`
     );
+    // 結案：不分潤案可直接在這裡標記（與個案總覽「選項→標記結案」同一個流程與提醒）；分潤案由分潤結算鎖定後自動結案。
+    const rawCase = CASES.find(x => x.code === detailCase.code);
+    const isSplitCase = !!rawCase && !!rawCase.profitSplit && rawCase.profitSplit !== '不分潤' && !rawCase.excludeFromProfitReports && !rawCase.psSettled;
+    const closeCtl = !rawCase ? ''
+      : rawCase.status === '結案'
+        ? `<div style="margin-top:8px"><span class="tag tag-inactive" id="pf-detail-closed">已結案${rawCase.closedDate ? '（' + esc(rawCase.closedDate) + '）' : ''}</span></div>`
+        : !canManage('dashboard') ? ''
+        : isSplitCase
+          ? `<div style="margin-top:8px;font-size:11px;color:var(--text3)">分潤案在「分潤結算」鎖定後會自動結案</div>`
+          : `<button type="button" class="btn btn-ghost btn-sm" id="pf-detail-close-btn" style="margin-top:8px" onclick="closeCaseIfReady('${rawCase.code}')">標記結案</button>`;
     detailPanel.innerHTML = `
       <div style="border:1px solid var(--border);border-radius:10px;padding:14px;background:var(--surface);margin-bottom:14px">
         <div style="display:flex;justify-content:space-between;gap:14px;align-items:flex-start;flex-wrap:wrap">
           <div>
             <div style="font-size:15px;font-weight:800">${esc(detailCase.name)}</div>
             <div style="font-size:11px;color:var(--accent);font-family:'DM Mono',monospace;margin-top:2px">${detailCase.code}</div>
+            ${closeCtl}
           </div>
           <div style="display:grid;grid-template-columns:repeat(5,minmax(110px,1fr));gap:8px;flex:1;min-width:560px">
             <div class="kpi-card" style="padding:10px 12px"><div class="kpi-label">合約金額</div><div style="font-weight:800">${money(detailCase.contract)}</div></div>
