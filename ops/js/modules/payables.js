@@ -176,7 +176,8 @@ function updatePayableStats(scopeRows = null, yearScopeRows = null) {
   const pending  = visiblePayables.filter(p => p.status==='pending');
   const approved = visiblePayables.filter(p => p.status==='approved');
   const paid     = visiblePayables.filter(p => p.status==='paid');
-  const sum = arr => arr.reduce((s,p)=>s+p.amount,0);
+  // 卡片只顯示到元：少數舊應付金額有小數（例：63,409.5），資料保留原值不改，只在合計時四捨五入。
+  const sum = arr => Math.round(arr.reduce((s,p)=>s+(Number(p.amount)||0),0));
   set('py-stat-pending-count', pending.length + ' 筆');
   set('py-stat-pending-amt', '$' + sum(pending).toLocaleString('zh-TW'));
   set('py-stat-approved-amt', '$' + sum(approved).toLocaleString('zh-TW'));
