@@ -136,7 +136,7 @@ const safe = await page.evaluate(({ A, B, C }) => {
     noOld: !r.lines.some(l => /超前收款|未結算預估分潤/.test(l.label)), tax: r.lines.find(l => l.label === '預留營所稅'), own: r.own, estOwn: r.estimate.own, noEst: CASH_ESTIMATES.length };
 }, { A, B, C });
 check('沒填預估照目前數字：甲案已收 150 萬、已付 42 萬，乙案公司先墊 40 萬，都列入（沒有取消勾選就不排除）', safe.a.collected === 1500000 && safe.a.recordedCost === 420000 && safe.a.held === 1080000 && safe.b.held === -400000 && !safe.excluded.length && !safe.hold && !safe.oldLine && [A, B, C].every(c => safe.codes.includes(c)), safe);
-check('彭、連各一行「分潤還沒付／分潤已領超過」，營所稅含未結算列入的個案；只有一種算法', safe.noOld && safe.shares.every(l => / 分潤(還沒付|已領超過)$/.test(l)) && safe.tax.detail.includes('未結算列入的個案') && safe.noEst === 0 && safe.own === safe.estOwn, { tax: safe.tax, own: safe.own, estOwn: safe.estOwn, shares: safe.shares });
+check('彭、連各一行「分潤還沒付／分潤已領超過」，營所稅照今年發票（含稅）× 稅率 − 已繳；只有一種算法', safe.noOld && safe.shares.every(l => / 分潤(還沒付|已領超過)$/.test(l)) && safe.tax.detail.includes('年發票（含稅）') && safe.noEst === 0 && safe.own === safe.estOwn, { tax: safe.tax, own: safe.own, estOwn: safe.estOwn, shares: safe.shares });
 
 // 預估：財務填「還可收／還要付」。先把甲案以外的未結算個案都取消「列入」（沒取消的會照目前數字估），
 // 這樣下面「只有部分列入」的檢查只看甲案。
@@ -167,14 +167,14 @@ const run = await page.evaluate(A => {
     same: RECEIVABLES.length === nR && PAYABLES.length === nP && !RECEIVABLES.some(x => String(x.id).startsWith('cash-est')) && !PAYABLES.some(x => String(x.id).startsWith('cash-est')),
     lines: r.estimate.lines.filter(l => l.group === '未領分潤').map(l => [l.label, l.amount]), myShare: r.myShare,
     out: r.estimate.lines.find(l => l.label.startsWith('預估還要付')), fin: r.estimate.lines.find(l => l.label.startsWith('預估還可收')), noEst: r.estimate.lines.find(l => l.label.startsWith('排除個案淨收款')),
-    tax: r.estimate.lines.find(l => l.label === '預留營所稅'), estTax: Math.abs(full.taxReserve), summary: document.getElementById('cash-est-summary')?.innerText || '',
+    tax: r.estimate.lines.find(l => l.label === '預留營所稅'), estTax: Math.abs(full.taxReserve), incomeOwed: cashIncomeTax().formal, summary: document.getElementById('cash-est-summary')?.innerText || '',
     adv: Object.fromEntries(r.run.rows.map(p => [p.person, { salary: Number(p.salary) || 0, bonus: psUnsettledProfitPayables(p.person, null).reduce((t, x) => t + (Number(x.amount) || 0), 0), oa: Number(p.outstandingAdjustment) || 0 }])) };
 }, A);
 check('分潤用淨利潤儀表同一套算法：甲案毛利跟預估一致，算完把暫時的收付款拿掉、選取還原', close(run.gross, run.eGross) && run.same && run.sel === null, run);
 check('公司開銷只分攤到列入的個案（排除的不分）；李鎮宇可分＝列入個案淨利×比例', run.allCases && !run.complete && close(run.mine, run.fullNet * 0.6) && close(run.myShare, run.mine), { mine: run.mine, fullNet: run.fullNet, myShare: run.myShare });
 const owedExp = p => { const v = run.adv[p]; const avail = run.fullNet * 0.2 - v.salary - v.bonus; return Math.round(avail - Math.min(Math.max(0, avail), v.oa)); };
 const shareLabel = (name, p) => `${name} 分潤${owedExp(p) < -0.5 ? '已領超過' : '還沒付'}`;
-check('有排除的個案時：彭、連的分潤只算列入的個案，扣已領薪資和全部已領分潤款（不對應個案）；還要付 148 萬、未開票還可收 120 萬，取消勾選的整案排除', JSON.stringify(run.lines) === JSON.stringify([[shareLabel('彭俞豪', 'peng'), owedExp('peng')], [shareLabel('連星羽', 'lien'), owedExp('lien')]]) && run.out.detail.includes('QA資金甲 $1,480,000') && run.fin.detail.includes('QA資金甲 $1,200,000') && !!run.noEst && !run.noEst.detail.includes('QA資金甲') && close(run.tax.amount - Number(run.tax.detail.match(/已結算未繳 \$([\d,]+)/)[1].replace(/,/g, '')), Math.round(run.estTax)), run);
+check('有排除的個案時：彭、連的分潤只算列入的個案，扣已領薪資和全部已領分潤款（不對應個案）；還要付 148 萬、未開票還可收 120 萬，取消勾選的整案排除', JSON.stringify(run.lines) === JSON.stringify([[shareLabel('彭俞豪', 'peng'), owedExp('peng')], [shareLabel('連星羽', 'lien'), owedExp('lien')]]) && run.out.detail.includes('QA資金甲 $1,480,000') && run.fin.detail.includes('QA資金甲 $1,200,000') && !!run.noEst && !run.noEst.detail.includes('QA資金甲') && run.tax.amount === Math.round(run.incomeOwed) && run.tax.detail.includes('不另外扣'), run);
 const full = await page.evaluate(A => {
   const savedExclude = CASH_SETTINGS.estimateExclude; CASH_SETTINGS = { ...CASH_SETTINGS, estimateExclude: [] };
   const added = cashOpenCases().filter(c => !cashEstimateRow(c.code)).map(c => { const a = cashCaseActuals(c); const row = { id: cashEstNextId++, caseCode: c.code, finalRevenue: a.collected + a.billedOpen, finalCost: a.recordedCost, date: cashToday() }; CASH_ESTIMATES.push(row); return row; });

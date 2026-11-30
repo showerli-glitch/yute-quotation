@@ -48,15 +48,30 @@ check('直接再跑種子補齊：改過的原始列還在，就不再加一筆�
 const vat = await page.evaluate(() => {
   RECEIVABLES.push({ id: rvNextId++, case: 'YT-QA-2026-070', item: 'QA九月', invoiceAmt: 1050000, invoiceDate: '2026-09-05', receivableAmt: 1050000, status: 'pending' });
   RECEIVABLES.push({ id: rvNextId++, case: 'YT-QA-2026-070', item: 'QA十一月', invoiceAmt: 210000, invoiceDate: '2026-11-05', receivableAmt: 210000, status: 'pending' });
-  const before = cashVatRows('2026-11-30').map(r => [r.period, Math.round(r.owed)]);
+  const before = cashVatRows('2026-11-10').map(r => [r.period, Math.round(r.owed)]);
+  const lateNoRecord = cashVatRows('2026-11-30').some(r => r.period === '2026-09~10');
   TAX_LIABILITIES.push({ id: 'qa-vat-1', taxType: '營業稅', period: '2026-09~10', amount: 10000, status: 'paid' });
-  const after = cashVatRows('2026-11-30').map(r => [r.period, Math.round(r.owed), Math.round(r.reserve)]);
-  return { before, after };
+  const after = cashVatRows('2026-11-10').map(r => [r.period, Math.round(r.owed), Math.round(r.reserve)]);
+  return { before, after, lateNoRecord };
 });
 const sepBefore = vat.before.find(r => r[0] === '2026-09~10');
 const novAfter = vat.after.find(r => r[0] === '2026-11~12');
-check('還沒登錄繳納的期別：照預留（9–10 月含 QA 發票 105 萬 → 至少 25,000）', !!sepBefore && sepBefore[1] >= 25000, vat.before);
+check('還沒到申報期限（11/10 看 9–10 月，11/15 申報）的期別照預留：含 QA 發票 105 萬 → 至少 25,000；已過期限的 5–6 月不列', !!sepBefore && sepBefore[1] >= 25000 && !vat.before.some(r => r[0] === '2026-05~06'), vat.before);
+check('過了申報期限又沒有繳納紀錄（11/30 看 9–10 月）：當作進項比銷項多、不用繳，不再預留', vat.lateNoRecord === false, vat.lateNoRecord);
 check('登錄繳納 10,000 後：9–10 月不再列「還要繳」（以前會剩預留−已繳）；11–12 月照預留', !vat.after.some(r => r[0] === '2026-09~10') && !!novAfter && novAfter[1] === novAfter[2] && novAfter[1] >= 5000, vat.after);
+
+// 營所稅：今年全部發票（含稅）× 稅率 − 今年已繳；1–5 月還會算前一年
+const it = await page.evaluate(() => {
+  const inv = y => RECEIVABLES.filter(r => Number(r.invoiceAmt || 0) !== 0 && String(r.invoiceDate || '').startsWith(`${y}-`)).reduce((s, r) => s + Number(r.invoiceAmt), 0);
+  const paidOf = y => TAX_LIABILITIES.filter(r => r.taxType === '營所稅' && r.status === 'paid' && String(r.period || '').startsWith(y)).reduce((s, r) => s + Number(r.amount), 0);
+  const a = cashIncomeTax('2026-11-30');
+  TAX_LIABILITIES.push({ id: 'qa-it-1', taxType: '營所稅', period: '2026', amount: 50000, status: 'paid' });
+  const b = cashIncomeTax('2026-11-30');
+  const may = cashIncomeTax('2027-03-01');
+  TAX_LIABILITIES.splice(TAX_LIABILITIES.findIndex(r => r.id === 'qa-it-1'), 1);
+  return { a: a.formal, expA: Math.max(0, inv('2026') * PS_TAX_RATE - paidOf('2026')), b: b.formal, years: a.rows.map(r => r.year), mayYears: may.rows.map(r => r.year), rate: PS_TAX_RATE };
+});
+check('營所稅＝今年發票（含稅）× 3% − 今年已繳；登錄暫繳 5 萬就少 5 萬；1–5 月也算前一年', Math.abs(it.a - it.expA) < 1 && it.rate === 0.03 && (it.a < 50000 ? it.b === 0 : Math.abs(it.a - it.b - 50000) < 1) && JSON.stringify(it.years) === '["2026"]' && JSON.stringify(it.mayYears) === '["2026","2027"]', it);
 await ctx.close();
 
 const fails = await H.finish(outJson);

@@ -308,7 +308,11 @@ function cashEstimateRun(items) {
   }
 }
 
-// ── 稅金：營業稅以今年還沒登錄繳納的各期預留（已登錄繳納的期別算已繳清）；營所稅用稅務管理的預估與已鎖定未繳 ──
+// ── 稅金（使用者 2026-11-30 定的規則）──
+// 營業稅：只預留還沒到申報期限（下下個月 15 日）的期別。登錄過繳納的期別算已繳清；已過期限又沒有繳納紀錄的，
+// 是進項比銷項多、不用繳，算 0。
+// 營所稅：今年全部發票（含稅）× 分潤儀表的營所稅率（預設 3%）− 今年已繳（暫繳）；1–5 月結算申報前，前一年也照同樣算。
+// 各個案結算時預留的營所稅已經留在公司，不再另外扣；分潤結算的「正式預留」多出來的部分是賺的，不算要繳。
 function cashVatRows(today = cashToday()) {
   const year = today.slice(0, 4);
   const paidRows = TAX_LIABILITIES.filter(r => r.taxType === '營業稅' && r.status === 'paid');
@@ -318,22 +322,25 @@ function cashVatRows(today = cashToday()) {
     const reserve = invoices.reduce((s, r) => s + taxVatReserve(r.invoiceAmt), 0);
     const paid = paidRows.filter(r => String(r.period || '') === period).reduce((s, r) => s + (Number(r.amount) || 0), 0);
     const due = `${m === 11 ? Number(year) + 1 : year}-${String(m === 11 ? 1 : m + 2).padStart(2, '0')}-15`;
-    // 登錄過繳納的期別已經申報完（實繳＝銷項−進項），不再用「預留−已繳」的差額當成還要繳。
-    return { period, reserve, paid, owed: paid > 0.5 ? 0 : reserve, overdueUnrecorded: !paid && reserve > 0 && due < today };
+    // 登錄過繳納的期別已經申報完（實繳＝銷項−進項）；已過申報期限沒有繳納紀錄的，是進項比銷項多不用繳。
+    const filed = paid > 0.5 || due < today;
+    return { period, reserve, paid, due, owed: filed ? 0 : reserve, overdueUnrecorded: false };
   }).filter(r => r.owed > 0.5);
 }
 
 function cashIncomeTax(today = cashToday()) {
   const year = today.slice(0, 4);
   const years = Number(today.slice(5, 7)) <= 5 ? [String(Number(year) - 1), year] : [year];
-  const formal = years.reduce((sum, y) => {
-    const reserve = PROFIT_SETTLEMENTS.filter(s => String(s.taxYear || s.date || '').startsWith(y))
-      .reduce((s2, s) => s2 + Math.abs(Number(s.grandTax) || (s.cases || []).reduce((x, c) => x + (Number(c.taxReserve) || 0), 0)), 0);
+  const rate = typeof PS_TAX_RATE === 'number' ? PS_TAX_RATE : 0.03;
+  const rows = years.map(y => {
+    const invoice = RECEIVABLES.filter(r => Number(r.invoiceAmt || 0) !== 0 && String(r.invoiceDate || '').startsWith(`${y}-`))
+      .reduce((s2, r) => s2 + (Number(r.invoiceAmt) || 0), 0);
     const paid = TAX_LIABILITIES.filter(r => r.taxType === '營所稅' && r.status === 'paid' && String(r.period || '').startsWith(y))
       .reduce((s2, r) => s2 + (Number(r.amount) || 0), 0);
-    return sum + Math.max(0, reserve - paid);
-  }, 0);
-  return { open: taxOpenIncomeEstimate(), formal };
+    const estimate = invoice * rate;
+    return { year: y, invoice, rate, estimate, paid, owed: Math.max(0, estimate - paid) };
+  });
+  return { rows, rate, formal: rows.reduce((s2, r) => s2 + r.owed, 0) };
 }
 
 // ── 安全水位：最近 3 個完整月份的公司開銷平均（含員工薪資）＋老闆每月領款 ──
@@ -393,7 +400,7 @@ function cashCompute() {
   add('liability', '應付', `待審核請款（${pendingOut.length} 筆）`, pendingOut.reduce((s, p) => s + (Number(p.amount) || 0), 0), '保守起見一併扣除', 'auto');
   const vat = cashVatRows(today);
   add('liability', '稅金', '預留營業稅', vat.reduce((s, r) => s + r.owed, 0),
-    vat.map(r => `${r.period} ${cashMoney(r.owed)}${r.overdueUnrecorded ? '（已過申報期、未登錄繳納）' : ''}`).join('；') || '今年各期都已繳足', 'auto');
+    (vat.map(r => `${r.period} ${cashMoney(r.owed)}（${r.due} 申報）`).join('；') || '沒有還沒申報的期別') + '。已登錄繳納或已過申報期限的期別不再預留', 'auto');
   items.filter(i => i.kind === 'reserve' && i.include !== false).forEach(i => add('liability', '其他預留', i.name, cashItemValue(i), i.note || ''));
 
   // 未結算個案用淨利潤儀表的規則（公司開銷分攤、預留營所稅）算出每個人應分多少，再扣已領薪資和已領分潤款。
@@ -448,8 +455,9 @@ function cashCompute() {
         detail: `應分 ${cashMoney(net)} − 已領薪資 ${cashMoney(r.salary)} − 已領分潤款 ${cashMoney(bonus)}${adjustment ? ` − 結案後抵扣 ${cashMoney(adjustment)}` : ''} ＝ ${owed < -0.5 ? `已領超過 ${cashMoney(-owed)}（之後的分潤先扣）` : `還沒付 ${cashMoney(owed)}`}` };
     }).filter(r => Math.abs(r.net) > 0.5 || Math.abs(r.owed) > 0.5);
     people.forEach(r => lines.push(mk('liability', '未領分潤', `${r.name} 分潤${r.owed < -0.5 ? '已領超過' : '還沒付'}`, r.owed, r.detail, 'auto')));
-    const caseTax = Math.abs(caseRows.reduce((t, x) => t + (Number(x.taxReserve) || 0), 0));
-    lines.push(mk('liability', '稅金', '預留營所稅', income.formal + caseTax, `已結算未繳 ${cashMoney(income.formal)}；未結算列入的個案 ${cashMoney(caseTax)}`, 'auto'));
+    lines.push(mk('liability', '稅金', '預留營所稅', income.formal,
+      income.rows.map(t => `${t.year} 年發票（含稅）${cashMoney(t.invoice)} × ${(t.rate * 100).toFixed(1).replace(/\.0$/, '')}% ＝ ${cashMoney(t.estimate)}，已繳 ${cashMoney(t.paid)}，還要繳 ${cashMoney(t.owed)}`).join('；')
+        + '（各個案結算預留的營所稅已留在公司，不另外扣）', 'auto'));
     const shower = run ? run.rows.find(r => r.person === 'shower') : null;
     const myShare = complete ? shower.net + (Number(run.companyRetained) || 0)
       : caseRows.reduce((t, x) => t + x.caseNet * (Number(x.ratios?.shower) || 0), 0);
