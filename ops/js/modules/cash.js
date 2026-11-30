@@ -343,6 +343,43 @@ function cashIncomeTax(today = cashToday()) {
   return { rows, rate, formal: rows.reduce((s2, r) => s2 + r.owed, 0) };
 }
 
+// ── 薪資、費用墊支（使用者 2026-11-30：每月 5 號付上個月薪水、每月 10 號付上個月的費用墊支）──
+// 薪資單和費用申請都沒有「已付」狀態，照日期判斷：付款日還沒到的就是還沒付。
+function cashMonthAdd(month, n) {
+  const [y, m] = String(month).split('-').map(Number);
+  const d = new Date(y, m - 1 + n, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+// 還沒發的薪資：本月和上個月裡，發薪日（下個月 5 號）還沒到的月份。有薪資單的照實領；還沒建的用這個人
+// 最近一個月的實領（扣掉年終）預估。只算一般員工（彭、連的薪資會從分潤扣，付了現金也少，兩邊抵銷；李鎮宇不領薪資）。
+function cashPayrollDue(today = cashToday()) {
+  const cur = today.slice(0, 7);
+  const months = [cashMonthAdd(cur, -1), cur].filter(m => `${cashMonthAdd(m, 1)}-05` > today);
+  const rows = [];
+  months.forEach(m => {
+    const people = new Set(PAYROLL.filter(r => r && r.month <= m && r.month >= cashMonthAdd(m, -2) && isOperatingPayrollPerson(r.person)).map(r => r.person));
+    people.forEach(person => {
+      const emp = EMPLOYEES.find(e => e.id === person);
+      if (emp && typeof empEffectiveStatus === 'function' && empEffectiveStatus(emp) === '已離職') return;
+      const rec = PAYROLL.find(r => r.person === person && r.month === m);
+      const base = rec || PAYROLL.filter(r => r.person === person && prIsValidMonth(r.month) && r.month < m).sort((a, b) => a.month.localeCompare(b.month)).pop();
+      if (!base) return;
+      const amount = Math.round(payrollNetAmount(base) - (rec ? 0 : (Number(base.yearEndBonus) || 0)));
+      if (amount > 0.5) rows.push({ month: m, person, name: emp?.name || (typeof psPersonName === 'function' ? psPersonName(person) : person), amount, estimated: !rec, payday: `${cashMonthAdd(m, 1)}-05` });
+    });
+  });
+  return rows;
+}
+
+// 還沒付的費用墊支：已核准、付款日（下個月 10 號）還沒到的，加上待審核的（保守起見一併算）。
+// 李鎮宇自己的墊支是付給自己，跟他自己的分潤款一樣不算要付出去的錢。
+function cashExpenseDue(today = cashToday()) {
+  const due = e => e && (e.status === 'pending' || (e.status === 'approved' && prIsValidMonth(e.month) && `${cashMonthAdd(e.month, 1)}-10` > today));
+  const all = EXPENSES.filter(due);
+  return { rows: all.filter(e => e.person !== 'shower'), own: all.filter(e => e.person === 'shower') };
+}
+
 // ── 安全水位：最近 3 個完整月份的公司開銷平均（含員工薪資）＋老闆每月領款 ──
 function cashMonthlyOverhead(today = cashToday()) {
   const current = today.slice(0, 7);
@@ -398,6 +435,15 @@ function cashCompute() {
   add('liability', '應付', `已核准未付（${approvedOut.length} 筆）`, approvedOut.reduce((s, p) => s + (Number(p.amount) || 0), 0),
     `含已結算未付的分潤結清款${ownApproved.length ? `；李鎮宇自己的分潤未領 ${cashMoney(ownApproved.reduce((s, p) => s + (Number(p.amount) || 0), 0))} 不扣（是自己的錢）` : ''}`, 'auto');
   add('liability', '應付', `待審核請款（${pendingOut.length} 筆）`, pendingOut.reduce((s, p) => s + (Number(p.amount) || 0), 0), '保守起見一併扣除', 'auto');
+  const wages = cashPayrollDue(today);
+  add('liability', '應付', `還沒發的薪資（${wages.length} 筆）`, wages.reduce((s, w) => s + w.amount, 0),
+    (wages.map(w => `${w.name} ${w.month} ${cashMoney(w.amount)}${w.estimated ? '（還沒建薪資單，照上個月預估）' : ''}`).join('；') || '沒有') + `。每月 5 號發上個月薪水；彭、連的薪資從分潤扣，不在這裡`, 'auto');
+  const reimb = cashExpenseDue(today);
+  const reimbSum = list => list.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  const reimbBy = {};
+  reimb.rows.forEach(e => { const k = `${e.personName || e.person}${e.status === 'pending' ? '（待審核）' : ''}`; reimbBy[k] = (reimbBy[k] || 0) + (Number(e.amount) || 0); });
+  add('liability', '應付', `還沒付的費用墊支（${reimb.rows.length} 筆）`, reimbSum(reimb.rows),
+    (Object.entries(reimbBy).map(([k, v]) => `${k} ${cashMoney(v)}`).join('；') || '沒有') + `。每月 10 號付上個月的墊支，待審核的一併算${reimb.own.length ? `；李鎮宇自己的 ${cashMoney(reimbSum(reimb.own))} 不扣（是自己的錢）` : ''}`, 'auto');
   const vat = cashVatRows(today);
   add('liability', '稅金', '預留營業稅', vat.reduce((s, r) => s + r.owed, 0),
     (vat.map(r => `${r.period} ${cashMoney(r.owed)}（${r.due} 申報）`).join('；') || '沒有還沒申報的期別') + '。已登錄繳納或已過申報期限的期別不再預留', 'auto');
