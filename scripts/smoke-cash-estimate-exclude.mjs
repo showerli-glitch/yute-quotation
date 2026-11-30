@@ -62,6 +62,15 @@ const own = await page.evaluate(() => {
   return { same: r.own === before.own && r.estimate.own === before.estimate.own, detail: line.detail };
 });
 check('李鎮宇自己的分潤未領款不扣（是自己的錢），已核准未付的說明有寫', own.same && own.detail.includes('李鎮宇自己的分潤未領 $50,000 不扣'), own);
+const over = await page.evaluate(() => {
+  const row = { id: pyNextId++, vendor: '連星羽', summary: 'QA預支分潤', amount: 5000000, status: 'paid', doneDate: '2026-11-20', paymentType: 'profit_advance', profitPerson: 'lien' };
+  PAYABLES.push(row);
+  const r = cashCompute();
+  const line = r.estimate.lines.find(l => l.label.startsWith('連星羽'));
+  PAYABLES.splice(PAYABLES.indexOf(row), 1);
+  return line ? { label: line.label, amount: line.amount, detail: line.detail } : null;
+});
+check('連星羽已領超過應分：照實列負數「連星羽 預估分潤（已領超過）」，說明寫多領多少', !!over && over.label === '連星羽 預估分潤（已領超過）' && over.amount < 0 && over.detail.includes(`已多領 ${'$' + (-over.amount).toLocaleString('zh-TW')}`), over);
 check('有留修改紀錄', await page.evaluate(() => AUDIT_LOGS[0].targetType === 'cashSettings' && AUDIT_LOGS[0].targetLabel.includes('排除預估：QA新店新案')));
 
 // 排除中也可以先填預估，填了還是排除；重新勾選才用
@@ -91,7 +100,7 @@ check('沒有發票日期的應收（先記好的保固款）：不算已開發�
 
 await page.evaluate(() => { if (!CASH_ITEMS.length) cashCreateDefaults(); cashDrafts = {}; cashOpenSettle(); });
 const settle = await page.evaluate(() => document.getElementById('cash-settle-body').innerText);
-check('本期結算的檢查清單列出不列入預估的個案', /個未結算個案整案排除（[^）]*QA新店新案/.test(settle), { settle: settle.slice(0, 400), toast: await page.evaluate(() => (window.__toasts || []).slice(-1)[0]) });
+check('本期結算的檢查清單列出不列入預估的個案', /個未結算個案取消「列入」、整案排除（[^）]*QA新店新案/.test(settle), { settle: settle.slice(0, 400), toast: await page.evaluate(() => (window.__toasts || []).slice(-1)[0]) });
 await page.evaluate(() => closeModal('modal-cash-settle'));
 await waitSynced(page);
 await page.reload({ waitUntil: 'load' }); await waitReady(page);

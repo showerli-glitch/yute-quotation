@@ -398,14 +398,14 @@ function cashCompute() {
 
   // 未結算個案。兩種算法用同一套規則（淨利潤儀表的公司開銷分攤、預留營所稅、扣彭連已領薪資和已付分潤款），差別只在
   // 「保守」一律照目前數字（已收＋已開票未收、已記成本，不算財務填的預估還可收／還要付），「含預估利潤」用財務填的預估。
-  // 整案排除（剩下的淨收款整筆當成不是自己的錢）：取消「列入」的個案，和公司先墊、還沒收回的個案
-  // （淨收款是負的：照目前數字會算成虧損、讓別人少分，太樂觀；含預估利潤裡填了預估就照預估算）。
+  // 未結算個案只看兩樣：財務填的預估，和有沒有勾「列入」（使用者 2026-11-30 定的規則）。
+  // 沒填預估的＝已經收完付完，照目前數字算，只用來算還有多少分潤沒分出去；取消勾選的才整案排除
+  // （剩下的淨收款整筆當成不是自己的錢）。系統不自己判斷要排除哪些個案。
   const open = cashOpenCases().map(c => {
     const a = cashCaseActuals(c);
     const excluded = cashEstimateExcluded(c.code);
     const filled = excluded ? null : cashCaseEstimate(c, a);
-    const advance = !excluded && !filled && a.held < -0.5;
-    return { c, a, excluded, advance, e: excluded || advance ? null : (filled || cashCaseAsIs(c, a)) };
+    return { c, a, excluded, advance: false, e: excluded ? null : (filled || cashCaseAsIs(c, a)) };
   });
   const income = cashIncomeTax(today);
   const holdLine = (list, label) => {
@@ -438,14 +438,17 @@ function cashCompute() {
     const complete = !!run && !out.length;
     const people = !run ? [] : run.rows.filter(r => r.person !== 'shower').map(r => {
       const fromCases = caseRows.reduce((t, x) => t + x.caseNet * (Number(x.ratios?.[r.person]) || 0), 0);
-      if (complete) return { person: r.person, name: r.name, owed: Math.max(0, r.unpaid), net: r.net,
-        detail: `${word}分到 ${cashMoney(r.net)}，扣已付薪資 ${cashMoney(r.salary)}、已付分潤款 ${cashMoney(r.bonus)}${r.adjustment ? `、結案後抵扣 ${cashMoney(r.adjustment)}` : ''}` };
+      // 已領（薪資＋已付分潤款）超過應分的，照實列成負數（多領的部分之後分潤先扣），不再停在 0。
+      const over = owed => owed < -0.5 ? `，已多領 ${cashMoney(-owed)}（之後的分潤先扣）` : '';
+      if (complete) return { person: r.person, name: r.name, owed: r.unpaid, net: r.net,
+        detail: `${word}分到 ${cashMoney(r.net)}，扣已付薪資 ${cashMoney(r.salary)}、已付分潤款 ${cashMoney(r.bonus)}${r.adjustment ? `、結案後抵扣 ${cashMoney(r.adjustment)}` : ''}${over(r.unpaid)}` };
       const available = fromCases - (Number(r.salary) || 0) - (Number(r.bonus) || 0);
       const adjustment = Math.min(Math.max(0, available), Number(r.outstandingAdjustment) || 0);
-      return { person: r.person, name: r.name, owed: Math.max(0, available - adjustment), net: fromCases,
-        detail: `列入的 ${inc.length} 案${word}分到 ${cashMoney(fromCases)}，扣已付薪資 ${cashMoney(r.salary)}、已付分潤款 ${cashMoney(r.bonus)}${adjustment ? `、結案後抵扣 ${cashMoney(adjustment)}` : ''}` };
-    }).filter(r => Math.abs(r.net) > 0.5 || r.owed > 0.5);
-    people.forEach(r => lines.push(mk('liability', '未領分潤', withFuture ? `${r.name} 預估分潤` : `${r.name} 應分未領`, r.owed, r.detail, 'auto')));
+      const owed = available - adjustment;
+      return { person: r.person, name: r.name, owed, net: fromCases,
+        detail: `列入的 ${inc.length} 案${word}分到 ${cashMoney(fromCases)}，扣已付薪資 ${cashMoney(r.salary)}、已付分潤款 ${cashMoney(r.bonus)}${adjustment ? `、結案後抵扣 ${cashMoney(adjustment)}` : ''}${over(owed)}` };
+    }).filter(r => Math.abs(r.net) > 0.5 || Math.abs(r.owed) > 0.5);
+    people.forEach(r => lines.push(mk('liability', '未領分潤', `${r.name} ${withFuture ? '預估分潤' : '應分未領'}${r.owed < -0.5 ? '（已領超過）' : ''}`, r.owed, r.detail, 'auto')));
     const caseTax = Math.abs(caseRows.reduce((t, x) => t + (Number(x.taxReserve) || 0), 0));
     lines.push(mk('liability', '稅金', '預留營所稅', income.formal + caseTax, `已結算未繳 ${cashMoney(income.formal)}；列入的個案${withFuture ? '（含預估）' : '（照目前數字）'} ${cashMoney(caseTax)}`, 'auto'));
     const shower = run ? run.rows.find(r => r.person === 'shower') : null;
@@ -458,8 +461,7 @@ function cashCompute() {
     lines.splice(lines.filter(l => l.side === 'asset').length, 0, ...extraAssets);
     return [...lines, ...extraLiabilities];
   };
-  const safeList = open.map(x => !x.e || x.e.asIs ? x
-    : x.a.held < -0.5 ? { ...x, e: null, advance: true } : { ...x, e: cashCaseAsIs(x.c, x.a) });
+  const safeList = open.map(x => !x.e || x.e.asIs ? x : { ...x, e: cashCaseAsIs(x.c, x.a) });
   const S = caseLines(safeList, false);
   const E = caseLines(open, true);
   const safeLines = withAssets([], S.lines);
@@ -649,7 +651,7 @@ function cashOpenSettle() {
   const row = (label, value, color = 'var(--text)') => `<div style="display:flex;justify-content:space-between;gap:12px;padding:3px 0"><span>${label}</span><b style="font-family:'DM Mono',monospace;color:${color}">${value}</b></div>`;
   const checks = [];
   checks.push(`銀行餘額：${asOf.length ? (asOf[0] === asOf[asOf.length - 1] ? `餘額日期 ${cashEsc(asOf[0])}` : `餘額日期 ${cashEsc(asOf[0])}～${cashEsc(asOf[asOf.length - 1])}`) : '還沒登錄'}，${savedAt ? `${cashEsc(cashFmtTime(savedAt))} 儲存` : '還沒儲存'}`);
-  if (r.noEstimate.length) checks.push(`${r.noEstimate.length} 個未結算個案整案排除（${r.noEstimate.map(c => cashEsc(c.name)).join('、')}）：取消「列入」或公司先墊未收回`);
+  if (r.noEstimate.length) checks.push(`${r.noEstimate.length} 個未結算個案取消「列入」、整案排除（${r.noEstimate.map(c => cashEsc(c.name)).join('、')}）`);
   if (r.asIs.length) checks.push(`${r.asIs.length} 個未結算個案沒填預估，「含預估利潤」照目前數字估（已收＋已開票未收、已記成本）`);
   if (r.overEstimates.length) checks.push(`${r.overEstimates.map(c => cashEsc(c.name)).join('、')} 已記成本超過預估`);
   if (r.staleEstimates.length) checks.push(`${r.staleEstimates.map(c => cashEsc(c.name)).join('、')} 的預估超過 30 天沒更新`);
@@ -868,7 +870,6 @@ function cashRender() {
     const saved = excluded ? cashCaseEstimate(c, a) : null;
     const tag = (t, color) => `<span style="font-size:10px;color:${color}">${t}</span>`;
     const flag = excluded ? tag(saved ? '不列入（預估保留）' : '不列入', 'var(--text3)')
-      : advance ? tag('公司先墊未收回，整案排除<br>（填預估就會列入）', 'var(--warning)')
       : e.asIs ? tag('照目前數字', 'var(--text3)') : [e.overCost ? '<span style="color:var(--error)">成本已超過預估</span>' : '', e.stale ? '<span style="color:var(--warning)">超過 30 天</span>' : ''].filter(Boolean).join('<br>');
     return `<tr style="border-bottom:1px solid var(--border)${excluded ? ';background:var(--surface2)' : ''}" data-cash-case="${cashEsc(c.code)}">
       <td style="padding:6px 10px;text-align:center"><input type="checkbox" class="cash-est-include" ${excluded ? '' : 'checked'} title="列入「含預估利潤」；剛開始、還很難估的個案取消勾選" onchange="cashToggleEstimate('${cashEsc(c.code)}',this.checked)"></td>
@@ -886,7 +887,7 @@ function cashRender() {
   const estSummary = r.run
     ? `列入預估的 ${r.open.filter(x => x.e).length} 案（填了預估 ${r.open.filter(x => x.e && !x.e.asIs).length} 案、照目前數字 ${r.asIs.length} 案）：預估毛利 ${cashMoney(r.open.filter(x => x.e).reduce((t, x) => t + x.e.gross, 0))}；${r.people.map(p => `${cashEsc(p.name)} 還要分 ${cashMoney(p.owed)}`).join('、') || '沒有其他人要分'}；<b>李鎮宇${r.complete ? '（含公司保留）' : ''}預估可分 ${cashMoney(r.myShare)}</b>。`
       + `未結算的公司開銷 ${cashMoney(r.run.overheadTotal)}（${cashEsc(r.run.claimMonths)}）照毛利比例分攤到列入的個案（只算到這個月，之後的攤提不算；整案排除的個案不分）。`
-      + (r.complete ? '已扣彭、連已領薪資和已付分潤款。' : `已扣彭、連已領薪資和已付分潤款。整案排除 ${r.noEstimate.length} 案（${r.noEstimate.map(c => cashEsc(c.name)).join('、')}）：取消「列入」的，和公司先墊、還沒收回又沒填預估的，剩下的淨收款整筆當成不是自己的錢。`)
+      + (r.complete ? '已扣彭、連已領薪資和已付分潤款。' : `已扣彭、連已領薪資和已付分潤款。取消「列入」${r.noEstimate.length} 案（${r.noEstimate.map(c => cashEsc(c.name)).join('、')}）：剩下的淨收款整筆當成不是自己的錢。`)
     : '所有未結算個案都不列入預估，「含預估利潤」和保守一樣。勾選「列入」的個案，會照淨利潤儀表的規則（公司開銷分攤、預留營所稅、扣已付薪資和分潤款）算出每個人預估可分多少。';
 
   const viewing = cashViewSnapshotId != null ? CASH_SNAPSHOTS.find(s => String(s.id) === String(cashViewSnapshotId)) : null;
@@ -957,7 +958,7 @@ function cashRender() {
       <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
         <thead><tr style="border-bottom:1px solid var(--border2)">${['列入', '個案', '已收', '已記成本', '預估還可收', '預估還要付', '預估毛利', '李鎮宇可分', '預估日', ''].map((h, i) => `<th style="padding:6px 10px;font-size:11px;color:var(--text3);text-align:${i === 0 ? 'center' : i > 1 && i < 8 ? 'right' : 'left'}">${h}</th>`).join('')}</tr></thead>
         <tbody>${wipRows}</tbody></table></div>
-      <div style="padding:8px 12px;font-size:11px;color:var(--text3);line-height:1.6">「保守」一律照目前數字（還可收＝已開票未收，還要付＝0），「含預估利潤」用這裡填的預估、沒填的照目前數字。剛開始、還很難估的個案取消「列入」，兩種算法都把它整案排除；公司先墊、還沒收回的個案（淨收款是負的）沒填預估也整案排除，不讓它的虧損少算別人的分潤。還可收＝追加減後、扣掉已收，還能收多少（含已開票未收、尾款、保固款）；還要付＝還沒進系統的廠商成本和當案費用。存的是最終總收款／總成本，之後每記一筆收款或付款，「還可收」「還要付」會自動減少。已記成本含已付、已核准、待審核的工程款和已核准費用。預估毛利已扣稅務成本（跟成本控制表同算法）。</div>
+      <div style="padding:8px 12px;font-size:11px;color:var(--text3);line-height:1.6">「保守」一律照目前數字（還可收＝已開票未收，還要付＝0），「含預估利潤」用這裡填的預估、沒填的照目前數字。剛開始、還很難估的個案取消「列入」，兩種算法都把它整案排除；只有取消勾選的會排除，系統不自己判斷。還可收＝追加減後、扣掉已收，還能收多少（含已開票未收、尾款、保固款）；還要付＝還沒進系統的廠商成本和當案費用。存的是最終總收款／總成本，之後每記一筆收款或付款，「還可收」「還要付」會自動減少。已記成本含已付、已核准、待審核的工程款和已核准費用。預估毛利已扣稅務成本（跟成本控制表同算法）。</div>
     </div>
     <div style="border:1px solid var(--border);border-radius:8px;overflow:hidden">
       <div style="padding:10px 12px;background:var(--surface2);font-size:13px;font-weight:600">歷史結算</div>
