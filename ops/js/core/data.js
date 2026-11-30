@@ -1795,8 +1795,12 @@ function ensureCodexSeedData() {
   const near = (a, b) => Math.abs(Number(a) - Number(b)) < 0.000001;
   const addByKey = (arr, rows, keyFn) => {
     const existing = new Set(arr.map(keyFn));
+    // 同一個 id、同一個個案的原始列還在（只是被改過日期、金額或入帳資料），就不要再補一筆種子：
+    // 以前用「個案＋日期＋金額…」比對，改過的列對不上，會被當成缺少而重新加一筆（上洋鶯歌 #3721–3724、上洋嘉義 #2839）。
+    const sameCase = (a, b) => String(a.case ?? a.caseKey ?? a.code ?? '') === String(b.case ?? b.caseKey ?? b.code ?? '');
     rows.forEach(seed => {
       if (sourceKeyWasDeleted(seed.sourceKey)) return;
+      if (seed.id != null && arr.some(x => x && String(x.id) === String(seed.id) && sameCase(x, seed))) return;
       const key = keyFn(seed);
       if (existing.has(key)) return;
       const row = clone(seed);
