@@ -311,3 +311,15 @@ function auditDeletedRow(targetType, row, label, extra = {}) {
     diff: extra.diff
   });
 }
+
+// 收付款金額欄位：去掉千分位與符號，四捨五入到元。舊寫法只留數字，輸入 63409.5 會存成 634095。
+// 空白或看不懂回傳 NaN（呼叫端自己決定沿用舊值或當 0）。給 original 時，欄位數字和原值完全一樣就保留原值，
+// 編輯舊帳（少數舊應付有小數，例：63,409.5）時不會被順手改掉。
+function opsMoneyInput(value, original) {
+  const text = String(value ?? '').replace(/[,，\s$＄]/g, '');
+  if (!text) return NaN;
+  const n = Number(text.replace(/[^\d.\-]/g, ''));
+  if (!Number.isFinite(n)) return NaN;
+  if (original != null && Number(original) === n) return Number(original);
+  return Math.round(n);
+}

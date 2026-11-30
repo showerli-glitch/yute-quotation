@@ -146,7 +146,7 @@ function submitPayReq() {
     case: caseCode,
     caseName: caseNameFull,
     vendor, summary,
-    amount: parseInt(amount.replace(/[^0-9\-]/g,'')) || 0,
+    amount: opsMoneyInput(amount, payreqEditId ? PAYABLES.find(x => x.id === payreqEditId)?.amount : null) || 0,
     wantDate: payDate,
     bank: '', transferDate: '', doneDate: '',
     invoice: invoiceVal, receipt: receiptVal,

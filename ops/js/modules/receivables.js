@@ -207,7 +207,7 @@ function openInvoice(id) {
 function confirmInvoiceOnly() {
   if (!requireManage('receivable')) return;
   if (!rvInvoiceTarget) return;
-  const parseAmt = id => parseInt((document.getElementById(id).value || '').replace(/[^0-9]/g,'')) || 0;
+  const parseAmt = id => Math.abs(opsMoneyInput(document.getElementById(id).value || '')) || 0;
   const hadCollection = receivableIsCollected(rvInvoiceTarget);
   if (hadCollection && !confirm('這會清除目前的入帳日期、入帳金額與收款帳戶，並改回「待入帳」。確定繼續？')) return;
   Object.assign(rvInvoiceTarget, {
@@ -233,9 +233,9 @@ function confirmCollected() {
   if (!requireManage('receivable')) return;
   if (!rvInvoiceTarget) return;
   const collectDate = document.getElementById('rv-collect-date').value;
-  const collectAmt  = parseInt((document.getElementById('rv-collect-amount').value || '').replace(/[^0-9]/g,'')) || 0;
+  const collectAmt  = Math.abs(opsMoneyInput(document.getElementById('rv-collect-amount').value || '')) || 0;
   const bank        = document.getElementById('rv-collect-bank').value;
-  const parseOptionalAmt = id => parseInt((document.getElementById(id).value || '').replace(/[^0-9]/g,'')) || 0;
+  const parseOptionalAmt = id => Math.abs(opsMoneyInput(document.getElementById(id).value || '')) || 0;
   if (!collectDate) { showToast('請填寫入帳日期', 'error'); return; }
   if (!collectAmt)  { showToast('請填寫實際入帳金額', 'error'); return; }
   if (!bank)        { showToast('請選擇入帳帳戶', 'error'); return; }
@@ -453,7 +453,7 @@ function submitAddReceivable() {
   const caseEl  = document.getElementById('rv-add-case');
   const caseVal = caseEl.value;
   const item    = document.getElementById('rv-add-item').value.trim();
-  const parseAmt = s => parseInt((s||'').replace(/[^0-9]/g,'')) || 0;
+  const parseAmt = s => Math.abs(opsMoneyInput(s || '')) || 0;
   const receivableAmt = parseAmt(document.getElementById('rv-add-receivable-amt').value);
   const collectAmt  = parseAmt(document.getElementById('rv-add-collect-amt').value);
   const collectDate = document.getElementById('rv-add-collect-date').value;

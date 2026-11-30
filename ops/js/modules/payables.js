@@ -230,13 +230,13 @@ function confirmApprove() {
   const date   = document.getElementById('ap-transfer-date').value;
   const doneDate = document.getElementById('ap-done-date').value;
   const vendor = document.getElementById('ap-vendor').value.trim();
-  const amtRaw = document.getElementById('ap-amount').value.replace(/[^0-9\-]/g,'');
+  const amtRaw = document.getElementById('ap-amount').value.trim();
   if (!vendor) { showToast('請填寫受款廠商', 'error'); return; }
   if (!bank)   { showToast('請選擇付款銀行', 'error'); return; }
   if (!date)   { showToast('請填寫預約匯款日', 'error'); return; }
   Object.assign(pyApproveTarget, {
     status: doneDate ? 'paid' : 'approved',
-    vendor, amount: amtRaw ? parseInt(amtRaw) : pyApproveTarget.amount,
+    vendor, amount: Number.isFinite(opsMoneyInput(amtRaw, pyApproveTarget.amount)) ? opsMoneyInput(amtRaw, pyApproveTarget.amount) : pyApproveTarget.amount,
     bank, transferDate: date,
     doneDate,
     ticket:   document.getElementById('ap-ticket').value,
@@ -690,7 +690,7 @@ function apUpdateAmortizationPreview() {
   const preview = document.getElementById('ap-amortization-preview');
   if (!preview) return;
   const fmt = n => '$' + Math.round(n).toLocaleString('zh-TW');
-  const amount = parseInt((document.getElementById('ap-add-amount')?.value || '').replace(/[^0-9\-]/g,''));
+  const amount = opsMoneyInput(document.getElementById('ap-add-amount')?.value || '');
   const start = document.getElementById('ap-add-amortization-start')?.value || '';
   const months = parseInt(document.getElementById('ap-add-amortization-months')?.value || '');
   if (!Number.isFinite(amount) || amount <= 0 || !/^\d{4}-\d{2}$/.test(start) || !Number.isInteger(months) || months < 1) {
@@ -956,7 +956,7 @@ function submitAddPayable() {
   if (!isOverheadVariable && paymentType === 'overhead_link' && status === 'paid' && !doneDate) {
     showToast('公司房租已付款時必須填寫實際完成付款日，公司開銷月份以此日期為準', 'error'); return;
   }
-  const amtNum   = parseInt(amount.replace(/[^0-9\-]/g,''));
+  const amtNum   = opsMoneyInput(amount, editId ? PAYABLES.find(x => x.id === parseInt(editId))?.amount : null);
   const caseName = caseVal ? (caseEl.selectedOptions[0].text.split(' ').slice(1).join(' ')) : '';
   let affectedCase = shouldKeepCase ? caseVal : '';
 
@@ -982,7 +982,7 @@ function submitAddPayable() {
         showToast(payResult.partial ? `已記錄分段付款，待付餘額 $${Math.round(payResult.remaining).toLocaleString('zh-TW')}` : '已更新結算款付款資訊 ✓', 'success');
         return;
       } else {
-        const dupChanged = (p.case || '') !== caseVal || dupPartyName(p.vendor) !== dupPartyName(vendor) || Math.round(Number(p.amount) || 0) !== amtNum;
+        const dupChanged = (p.case || '') !== caseVal || dupPartyName(p.vendor) !== dupPartyName(vendor) || Math.round(Number(p.amount) || 0) !== Math.round(amtNum);
         if (shouldKeepCase && caseVal && !isNaN(amtNum) && dupChanged && !confirmDuplicatePayableEntry({ case:caseVal, vendor, amount:amtNum }, p.id)) return;
         Object.assign(p, { case:shouldKeepCase?caseVal:'', caseName:shouldKeepCase?caseName:'', vendor, summary, note, paymentType, profitPerson, profitCaseCodes,
           overheadItem, amortizationStartMonth, amortizationMonths,
@@ -1207,7 +1207,7 @@ function apInstallmentPlan(total, count, firstDate) {
 
 function apInstallmentState() {
   const on = !!document.getElementById('ap-installment-on')?.checked;
-  const total = parseInt(String(document.getElementById('ap-add-amount')?.value || '').replace(/[^0-9\-]/g, ''));
+  const total = opsMoneyInput(document.getElementById('ap-add-amount')?.value || '');
   const count = document.getElementById('ap-installment-count')?.value || '';
   const firstDate = document.getElementById('ap-add-ticket')?.value || '';
   const type = document.getElementById('ap-add-payment-type')?.value || 'vendor';
