@@ -5,6 +5,7 @@
 //   轉入：分潤款的付款方式選「轉入股東資金往來」（payable.transferToLoanCase）——錢沒領走，公司代管。
 //   收回：這個帳戶的應收（股東實際拿錢進公司）。
 //   沖帳：帳戶上的「差額沖帳」（case.loanAdjustments），例如公司負擔的稅金。
+//   結案盈虧：不分潤個案結案時選「轉入股東往來」，把整案盈虧記成一筆沖帳（reason 'case_close'，可正可負）。
 //   付出：這個帳戶的應付（私人借支，含期票分期）。
 // 餘額＝轉入＋收回＋沖帳−付出：正數是公司代管股東的錢，負數是股東欠公司。
 // 不進營收、成本、公司開銷、淨利潤或分潤。只有 shower／nc 能開（同資金試算）。
@@ -71,17 +72,17 @@ function sfLedger(code) {
     entries.push({ kind: 'receive', date: r.collectDate || r.invoiceDate || '', amount, done: collected, row: r });
   });
   (account?.loanAdjustments || []).forEach(a => entries.push({
-    kind: 'adjust', date: a.date || '', amount: Math.round(Number(a.amount) || 0), done: true, row: a,
+    kind: a.reason === 'case_close' ? 'case' : 'adjust', date: a.date || '', amount: Math.round(Number(a.amount) || 0), done: true, row: a,
   }));
   PAYABLES.filter(p => p.case === code && ['paid', 'approved', 'pending'].includes(p.status)).forEach(p => entries.push({
     kind: 'out', date: p.ticket || p.doneDate || p.transferDate || p.wantDate || '', amount: -Math.round(Number(p.amount) || 0), done: p.status === 'paid', row: p,
   }));
-  const order = { transfer: 0, receive: 1, adjust: 2, out: 3 };
+  const order = { transfer: 0, receive: 1, adjust: 2, case: 2, out: 3 };
   entries.sort((a, b) => String(a.date || '9999').localeCompare(String(b.date || '9999')) || order[a.kind] - order[b.kind] || (Number(a.row.id) || 0) - (Number(b.row.id) || 0));
   let running = 0;
   entries.forEach(e => { running += e.amount; e.running = running; });
   const sum = (list) => list.reduce((s, e) => s + e.amount, 0);
-  const inflows = entries.filter(e => e.amount > 0);
+  const inflows = entries.filter(e => e.kind !== 'out');
   const outs = entries.filter(e => e.kind === 'out');
   const checks = outs.filter(e => !e.done && e.row.status === 'approved' && e.row.ticket);
   return {
@@ -242,14 +243,15 @@ function sfListHtml() {
 function sfDetailHtml(code) {
   const l = sfLedger(code);
   const c = l.account;
-  const inflows = l.entries.filter(e => e.amount > 0 || (e.kind === 'receive'));
+  const inflows = l.entries.filter(e => e.kind !== 'out');
   const outs = l.entries.filter(e => e.kind === 'out');
   const { groups, others } = sfCheckGroups(outs);
   const transferSum = l.entries.filter(e => e.kind === 'transfer').reduce((s, e) => s + e.amount, 0);
   const receiveSum = l.entries.filter(e => e.kind === 'receive').reduce((s, e) => s + e.amount, 0);
   const adjustSum = l.entries.filter(e => e.kind === 'adjust').reduce((s, e) => s + e.amount, 0);
-  const inSub = [transferSum && `轉入 ${sfMoney(transferSum)}`, receiveSum && `收回 ${sfMoney(receiveSum)}`, adjustSum && `沖帳 ${sfMoney(adjustSum)}`].filter(Boolean).join('＋') || '沒有';
-  const kindLabel = { transfer: '分潤轉入', receive: '收回', adjust: '差額沖帳' };
+  const caseSum = l.entries.filter(e => e.kind === 'case').reduce((s, e) => s + e.amount, 0);
+  const inSub = [transferSum && `轉入 ${sfMoney(transferSum)}`, receiveSum && `收回 ${sfMoney(receiveSum)}`, adjustSum && `沖帳 ${sfMoney(adjustSum)}`, caseSum && `結案盈虧 ${sfMoney(caseSum)}`].filter(Boolean).join('＋') || '沒有';
+  const kindLabel = { transfer: '分潤轉入', receive: '收回', adjust: '差額沖帳', case: '個案結案盈虧' };
   const inRows = inflows.map(e => {
     let source = '', note = '', action = '';
     if (e.kind === 'transfer') {
@@ -259,6 +261,11 @@ function sfDetailHtml(code) {
     } else if (e.kind === 'receive') {
       source = `應收 #${sfEsc(e.row.id)}`;
       note = sfEsc(e.row.item || '');
+    } else if (e.kind === 'case') {
+      source = `${sfEsc(e.row.sourceCaseName || '')}<div style="font-size:10px;color:var(--text3);margin-top:2px">${sfEsc(e.row.sourceCase || '')}</div>`;
+      note = sfEsc(e.row.note || '') + `<div style="font-size:10px;color:var(--text3);margin-top:2px">${e.amount < 0 ? '虧損：記成欠公司' : '盈餘：記成公司代管'}</div>`;
+      const btn = 'class="btn btn-ghost btn-sm" style="font-size:11px;padding:2px 8px;height:auto;white-space:nowrap"';
+      action = `<button ${btn} onclick="event.stopPropagation();sfDeleteAdjust('${sfEsc(code)}','${sfEsc(e.row.id)}')">取消轉入</button>`;
     } else {
       source = sfEsc(SF_ADJUST_REASONS[e.row.reason] || e.row.reasonLabel || '差額沖帳');
       note = sfEsc(e.row.note || '');
@@ -267,7 +274,7 @@ function sfDetailHtml(code) {
     }
     return `<tr><td style="${SF_TD};font-family:'DM Mono',monospace;white-space:nowrap">${sfEsc(e.date || '—')}</td><td style="${SF_TD}">${sfTag(kindLabel[e.kind], 'var(--accent)', 'var(--accent2)')}</td>
       <td style="${SF_TD}">${source}</td><td style="${SF_TD};color:var(--text2)">${note}</td><td style="${SF_TD}">${sfStatusTag(e)}</td>
-      <td style="${SF_TD};${SF_NUM};color:var(--success)">${sfMoney(e.amount)}</td><td style="${SF_TD};text-align:right">${action}</td></tr>`;
+      <td style="${SF_TD};${SF_NUM};color:${e.amount < 0 ? 'var(--error)' : 'var(--success)'}">${sfMoney(e.amount)}</td><td style="${SF_TD};text-align:right">${action}</td></tr>`;
   }).join('');
   const inTable = inRows ? `<table style="width:100%;border-collapse:collapse;min-width:760px"><thead><tr><th style="${SF_TH}">日期</th><th style="${SF_TH}">類別</th><th style="${SF_TH}">來源</th><th style="${SF_TH}">說明</th><th style="${SF_TH}">狀態</th><th style="${SF_TH};text-align:right">金額</th><th style="${SF_TH}"></th></tr></thead><tbody>${inRows}</tbody></table>`
     : '<div style="padding:16px;text-align:center;color:var(--text3);font-size:12px">沒有轉入、收回或沖帳。股東還錢請到應收帳款記在這個帳戶；分潤留在公司請在分潤款選「轉入股東資金往來」。</div>';
@@ -409,14 +416,20 @@ function sfDeleteAdjust(code, id) {
   const c = CASES.find(x => x.code === code);
   const row = (c?.loanAdjustments || []).find(a => String(a.id) === String(id));
   if (!row) return;
-  if (!confirm(`刪除這筆差額沖帳？\n${row.date} ${SF_ADJUST_REASONS[row.reason] || ''} ${sfMoney(row.amount)}`)) return;
+  const isCase = row.reason === 'case_close';
+  if (!confirm(isCase
+    ? `取消「${row.sourceCaseName || row.sourceCase || ''}」的結案盈虧轉入？\n${row.date} ${sfMoney(row.amount)}\n\n取消後這筆盈虧改回由公司吸收，之後可在成本控制表再選一次。`
+    : `刪除這筆差額沖帳？\n${row.date} ${SF_ADJUST_REASONS[row.reason] || ''} ${sfMoney(row.amount)}`)) return;
   const before = auditClone(c.loanAdjustments);
   c.loanAdjustments = c.loanAdjustments.filter(a => String(a.id) !== String(id));
   touchRowMeta(c);
+  const src = isCase ? CASES.find(x => x.code === row.sourceCase) : null;
+  if (src && src.closeNet && String(src.closeNet.adjId) === String(id)) { src.closeNet = { treatment: 'company', amount: src.closeNet.amount, date: localDateKey() }; touchRowMeta(src); }
   recordAuditLog('delete', 'loanAdjustment', code, before, auditClone(c.loanAdjustments), { targetLabel: `${c.name} 差額沖帳 ${sfMoney(row.amount)}`, riskLevel: 'medium' });
   saveData();
   sfRender();
-  showToast('已刪除差額沖帳', 'success');
+  if (isCase && currentPage === 'profit') renderProfit();
+  showToast(isCase ? '已取消轉入，改由公司吸收' : '已刪除差額沖帳', 'success');
 }
 
 function sfSetIncludeCash(on) {
@@ -612,3 +625,165 @@ function sfFilterPayableCases() {
     return r;
   };
 })();
+
+// ── 不分潤個案結案：盈虧可選「由公司吸收」或「轉入股東往來」 ──
+// 只有 shower／nc 會看到這個選擇（同股東資金往來）；其他有結案權限的人照舊只會確認結案，盈虧由公司吸收。
+// 轉入時把整案盈虧記成往來帳戶的一筆沖帳（reason 'case_close'）：虧損＝負數（欠公司），盈餘＝正數（公司代管）。
+// 個案本身記 closeNet：{ treatment: 'shareholder'|'company', amount, account, accountName, adjId, date }。
+function sfIsNoSplitCase(c) {
+  return !!c && !sfIsAccount(c) && (c.profitSplit === '不分潤' || !!c.excludeFromProfitReports);
+}
+
+// 整案盈虧（不分年度），算法和成本控制表的毛利一樣。
+function sfCaseNet(code) {
+  const c = CASES.find(x => x.code === code);
+  if (!c) return null;
+  const rv = caseReceivableRows(code, {}).filter(receivableIsCollected);
+  const py = casePayableRows(code, { costControlOnly: true }).filter(p => p.status === 'paid');
+  const recordedRevenue = rv.reduce((s, r) => s + (r.collectAmt || 0), 0);
+  const recordedCost = py.reduce((s, p) => s + (p.amount || 0), 0);
+  const useOverride = shouldUseCaseFinancialOverride(c);
+  const revenue = useOverride && Number.isFinite(c.revenueOverride) ? c.revenueOverride : recordedRevenue;
+  const cost = useOverride && Number.isFinite(c.vendorCostOverride) ? c.vendorCostOverride : recordedCost;
+  const expCost = EXPENSES.filter(e => e.status === 'approved' && e.caseKey === code && e.postCloseTreatment !== 'company_absorb' && e.category !== '公司分攤')
+    .reduce((s, e) => s + (e.amount || 0), 0);
+  const calculatedTax = rv.reduce((s, r) => s + ((r.invoiceAmt || 0) / 1.05 * 0.05 / 2), 0);
+  const taxCost = Number.isFinite(c.taxCostOverride) ? c.taxCostOverride : (isFamilyPassThroughCaseRecord(c) ? 0 : calculatedTax);
+  const gross = useOverride && Number.isFinite(c.grossOverride) ? c.grossOverride : revenue - cost - expCost - taxCost;
+  return { revenue: Math.round(revenue), cost: Math.round(cost), expCost: Math.round(expCost), taxCost: Math.round(taxCost), gross: Math.round(gross) };
+}
+
+function sfCaseCloseAdjust(c) {
+  const adjId = c?.closeNet?.adjId;
+  if (!adjId) return null;
+  for (const a of sfAccounts()) {
+    const row = (a.loanAdjustments || []).find(x => String(x.id) === String(adjId));
+    if (row) return { account: a, row };
+  }
+  return null;
+}
+
+function sfDefaultCloseAccount(c) {
+  const list = sfAccounts().filter(a => a.status !== '結案');
+  const prev = c?.closeNet?.account;
+  const me = currentUser?.name || '';
+  return (prev && list.find(a => a.code === prev))
+    || (me && list.find(a => String(a.name || '').includes(me) && String(a.name || '').includes('股東')))
+    || list.find(a => String(a.name || '').includes('股東'))
+    || list[0] || null;
+}
+
+function sfOpenCaseClose(code) {
+  if (!sfCanAccess()) { showToast('您沒有此功能的權限', 'error'); return; }
+  const c = CASES.find(x => x.code === code);
+  if (!sfIsNoSplitCase(c)) { showToast('只有不分潤個案可以選擇盈虧去向', 'error'); return; }
+  const closed = c.status === '結案';
+  const net = sfCaseNet(code);
+  const warnings = [];
+  if (!closed) {
+    const pr = RECEIVABLES.filter(r => r.case === code && !receivableIsCollected(r) && receivableExpectedAmount(r) > 0).length;
+    const pp = PAYABLES.filter(p => p.case === code && p.status !== 'paid' && Number(p.amount || 0) > 0).length;
+    if (pr) warnings.push(`尚有 ${pr} 筆應收未入帳`);
+    if (pp) warnings.push(`尚有 ${pp} 筆應付未付款`);
+    if (warnings.length) warnings.push('這些款項還沒算進下面的盈虧');
+  }
+  document.getElementById('sf-close-code').value = code;
+  document.getElementById('sf-close-title').textContent = `${closed ? '結案盈虧處理' : '標記結案'}・${c.name}`;
+  document.getElementById('sf-close-submit').textContent = closed ? '儲存' : '結案';
+  const warn = document.getElementById('sf-close-warn');
+  warn.style.display = warnings.length ? '' : 'none';
+  warn.innerHTML = warnings.length ? `⚠ ${warnings.map(sfEsc).join('；')}` : '';
+  const color = net.gross < 0 ? 'var(--error)' : 'var(--success)';
+  document.getElementById('sf-close-summary').innerHTML = `<span>已收 <b style="font-family:'DM Mono',monospace">${sfMoney(net.revenue)}</b></span>
+    <span>已付廠商 <b style="font-family:'DM Mono',monospace">${sfMoney(net.cost)}</b></span>
+    ${net.expCost ? `<span>費用 <b style="font-family:'DM Mono',monospace">${sfMoney(net.expCost)}</b></span>` : ''}
+    ${net.taxCost ? `<span>稅 <b style="font-family:'DM Mono',monospace">${sfMoney(net.taxCost)}</b></span>` : ''}
+    <span>整案${net.gross < 0 ? '虧損' : '盈餘'} <b style="font-family:'DM Mono',monospace;color:${color}" id="sf-close-net">${sfMoney(net.gross)}</b></span>`;
+  const accounts = sfAccounts().filter(a => a.status !== '結案');
+  const def = sfDefaultCloseAccount(c);
+  const sel = document.getElementById('sf-close-account');
+  sel.innerHTML = accounts.map(a => `<option value="${sfEsc(a.code)}">${sfEsc(a.name)}（${sfEsc(a.code)}）</option>`).join('');
+  if (def) sel.value = def.code;
+  const canTransfer = !!accounts.length && net.gross !== 0;
+  const choice = canTransfer && c.closeNet?.treatment === 'shareholder' ? 'shareholder' : 'company';
+  document.querySelectorAll('input[name="sf-close-choice"]').forEach(r => { r.checked = r.value === choice; });
+  document.getElementById('sf-close-opt-shareholder').style.opacity = canTransfer ? '' : '.45';
+  document.querySelector('input[name="sf-close-choice"][value="shareholder"]').disabled = !canTransfer;
+  document.getElementById('sf-close-shareholder-hint').textContent = !accounts.length ? '還沒有往來帳戶，請先到「股東資金往來」新增。'
+    : net.gross === 0 ? '這案盈虧是 $0，不需要轉。'
+    : net.gross < 0 ? `虧損 ${sfMoney(-net.gross)} 記成你欠公司（往來帳戶餘額減少）。` : `盈餘 ${sfMoney(net.gross)} 記成公司代管你的錢（往來帳戶餘額增加）。`;
+  sfCloseChoiceChange();
+  openModal('modal-sf-close');
+}
+
+function sfCloseChoiceChange() {
+  const on = document.querySelector('input[name="sf-close-choice"][value="shareholder"]')?.checked;
+  const sel = document.getElementById('sf-close-account');
+  if (sel) sel.disabled = !on;
+}
+
+function sfSubmitCaseClose() {
+  if (!sfCanAccess()) { showToast('您沒有此功能的權限', 'error'); return; }
+  const code = document.getElementById('sf-close-code').value;
+  const c = CASES.find(x => x.code === code);
+  if (!sfIsNoSplitCase(c)) { showToast('找不到這個個案', 'error'); return; }
+  const choice = document.querySelector('input[name="sf-close-choice"]:checked')?.value || 'company';
+  const net = sfCaseNet(code);
+  let target = null;
+  if (choice === 'shareholder') {
+    target = CASES.find(x => x.code === document.getElementById('sf-close-account').value);
+    if (!sfIsAccount(target)) { showToast('請選擇要轉入的往來帳戶', 'error'); return; }
+    if (!net.gross) { showToast('這案盈虧是 $0，不需要轉', 'warning'); return; }
+  }
+  const wasClosed = c.status === '結案';
+  const beforeCase = auditClone({ status: c.status, closedDate: c.closedDate || '', closeNet: c.closeNet || null });
+  if (!wasClosed) { c.status = '結案'; c.closedDate = localDateKey(); }
+  const date = c.closedDate || localDateKey();
+  // 先拿掉這案之前轉入的那筆（重新選或改金額時）。
+  const old = sfCaseCloseAdjust(c);
+  if (old) {
+    const before = auditClone(old.account.loanAdjustments);
+    old.account.loanAdjustments = old.account.loanAdjustments.filter(a => a !== old.row);
+    touchRowMeta(old.account);
+    recordAuditLog('delete', 'loanAdjustment', old.account.code, before, auditClone(old.account.loanAdjustments), { targetLabel: `${old.account.name} 取消 ${c.name} 結案盈虧 ${sfMoney(old.row.amount)}`, riskLevel: 'medium' });
+  }
+  if (target) {
+    const row = { id: `adj-${Date.now()}-${c.code}`, date, amount: net.gross, reason: 'case_close', reasonLabel: '個案結案盈虧',
+      sourceCase: c.code, sourceCaseName: c.name, note: `${c.name} 結案${net.gross < 0 ? '虧損' : '盈餘'}轉入` };
+    touchRowMeta(row, true);
+    const before = auditClone(target.loanAdjustments || []);
+    target.loanAdjustments = [...(target.loanAdjustments || []), row];
+    touchRowMeta(target);
+    recordAuditLog('create', 'loanAdjustment', target.code, before, auditClone(target.loanAdjustments), { targetLabel: `${target.name} 轉入 ${c.name} 結案盈虧 ${sfMoney(net.gross)}`, riskLevel: 'medium' });
+    c.closeNet = { treatment: 'shareholder', amount: net.gross, account: target.code, accountName: target.name, adjId: row.id, date };
+  } else {
+    c.closeNet = { treatment: 'company', amount: net.gross, date };
+  }
+  touchRowMeta(c);
+  recordAuditLog('update', 'caseClose', c.code, beforeCase, auditClone({ status: c.status, closedDate: c.closedDate, closeNet: c.closeNet }),
+    { targetLabel: `${c.name} ${wasClosed ? '結案盈虧' : '結案'}：${target ? `轉入 ${target.name} ${sfMoney(net.gross)}` : `由公司吸收 ${sfMoney(net.gross)}`}`, riskLevel: 'medium' });
+  closeModal('modal-sf-close');
+  renderCases();
+  renderProfit();
+  renderProfitShare();
+  if (currentPage === 'shareholder') sfRender();
+  saveData();
+  showToast(`${wasClosed ? '已更新' : '個案已結案'}：${target ? `盈虧 ${sfMoney(net.gross)} 轉入 ${target.name}` : '盈虧由公司吸收'} ✓`, 'success');
+}
+
+// 成本控制表明細裡，已結案的不分潤個案顯示盈虧去向和調整按鈕。
+function sfCaseCloseNote(c) {
+  if (!sfCanAccess() || !sfIsNoSplitCase(c) || c.status !== '結案') return '';
+  const btn = (label) => `<button type="button" class="btn btn-ghost btn-sm" id="pf-detail-closenet-btn" style="font-size:11px;padding:2px 8px;height:auto;margin-left:6px" onclick="sfOpenCaseClose('${sfEsc(c.code)}')">${label}</button>`;
+  const wrap = (html) => `<div id="pf-detail-closenet" style="margin-top:6px;font-size:11px;color:var(--text2);line-height:1.7">${html}</div>`;
+  const cn = c.closeNet;
+  if (cn?.treatment === 'shareholder' && sfCaseCloseAdjust(c)) {
+    const now = sfCaseNet(c.code).gross;
+    const diff = now - Math.round(Number(cn.amount) || 0);
+    return wrap(`盈虧 <b style="font-family:'DM Mono',monospace">${sfMoney(cn.amount)}</b> 已轉入 ${sfEsc(cn.accountName || cn.account)}${diff
+      ? `<div style="color:var(--warning)">結案後又有收付款，目前盈虧 ${sfMoney(now)}，差 ${sfMoney(diff)}${btn('更新金額')}</div>`
+      : btn('改設定')}`);
+  }
+  if (cn?.treatment === 'company') return wrap(`盈虧由公司吸收（不轉股東往來）${btn('改設定')}`);
+  return wrap(`盈虧還沒選去向，目前由公司吸收${btn('選擇盈虧去向')}`);
+}

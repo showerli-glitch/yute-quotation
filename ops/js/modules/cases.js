@@ -130,6 +130,8 @@ function closeCaseIfReady(caseCode) {
   const c = CASES.find(x => x.code === caseCode);
   if (!c) return;
   if (c.status === '結案') { showToast('此個案已結案', 'warning'); return; }
+  // 不分潤個案（不含往來帳戶）：改用結案視窗，讓 shower／nc 選盈虧要不要轉入股東往來（shareholderfunds.js）。
+  if (typeof sfOpenCaseClose === 'function' && sfCanAccess() && sfIsNoSplitCase(c)) { sfOpenCaseClose(caseCode); return; }
   const pendingReceivables = RECEIVABLES.filter(r => r.case === caseCode && !receivableIsCollected(r) && receivableExpectedAmount(r) > 0);
   const pendingPayables = PAYABLES.filter(p => p.case === caseCode && p.status !== 'paid' && Number(p.amount || 0) > 0);
   const warnings = [];

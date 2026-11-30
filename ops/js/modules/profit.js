@@ -338,7 +338,7 @@ function renderProfit() {
     const isSplitCase = !!rawCase && !!rawCase.profitSplit && rawCase.profitSplit !== '不分潤' && !rawCase.excludeFromProfitReports && !rawCase.psSettled;
     const closeCtl = !rawCase ? ''
       : rawCase.status === '結案'
-        ? `<div style="margin-top:8px"><span class="tag tag-inactive" id="pf-detail-closed">已結案${rawCase.closedDate ? '（' + esc(rawCase.closedDate) + '）' : ''}</span></div>`
+        ? `<div style="margin-top:8px"><span class="tag tag-inactive" id="pf-detail-closed">已結案${rawCase.closedDate ? '（' + esc(rawCase.closedDate) + '）' : ''}</span>${typeof sfCaseCloseNote === 'function' ? sfCaseCloseNote(rawCase) : ''}</div>`
         : !canManage('dashboard') ? ''
         : isSplitCase
           ? `<div style="margin-top:8px;font-size:11px;color:var(--text3)">分潤案在「分潤結算」鎖定後會自動結案</div>`

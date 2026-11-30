@@ -232,7 +232,7 @@ const POST_SPLIT_CHANGES = {
     changed: ['submitAddReceivable', 'deleteReceivableConfirm', 'updateReceivableStats'],
   },
   'ops/js/modules/cases.js': {
-    reason: '預估毛利率 field for the cash position module (claude/case-settings); 合約追加減 rows and contract total used in detail, overview and dashboard KPI (claude/contract-changes); closedDate uses the local date (claude/profit-close-case)',
+    reason: '預估毛利率 field for the cash position module (claude/case-settings); 合約追加減 rows and contract total used in detail, overview and dashboard KPI (claude/contract-changes); closedDate uses the local date and 不分潤 cases open the shareholder close dialog (claude/profit-close-case)',
     changed: ['openCaseDetail', 'renderCases', 'openEditCase', 'submitEditCase', 'renderDashboard', 'closeCaseIfReady'],
     appendedAfter: '\n// ── Post-split additions (not part of the verbatim move) ──',
   },

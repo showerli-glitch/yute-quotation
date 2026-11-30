@@ -14,10 +14,10 @@
 <link rel="icon" type="image/svg+xml" href="https://showerli-glitch.github.io/yute-quotation/ops/favicon.svg?v=202606221952">
 <link rel="icon" href="https://showerli-glitch.github.io/yute-quotation/ops/favicon.ico?v=202606221952" sizes="any">
 <link rel="icon" type="image/png" href="https://showerli-glitch.github.io/yute-quotation/ops/favicon.png?v=202606221952">
-<link rel="stylesheet" href="styles/invoicerequest.css?v=96582fa0">
-<link rel="stylesheet" href="styles/mobile.css?v=96582fa0">
-<link rel="stylesheet" href="styles/receipts.css?v=96582fa0">
-<link rel="manifest" href="manifest.webmanifest?v=96582fa0">
+<link rel="stylesheet" href="styles/invoicerequest.css?v=0e6eefb5">
+<link rel="stylesheet" href="styles/mobile.css?v=0e6eefb5">
+<link rel="stylesheet" href="styles/receipts.css?v=0e6eefb5">
+<link rel="manifest" href="manifest.webmanifest?v=0e6eefb5">
 <meta name="theme-color" content="#123D33">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -3370,6 +3370,36 @@ body.auth-pending .auth-screen{display:flex}
   </div>
 </div>
 
+<!-- ════════ MODAL: 不分潤個案結案（盈虧去向） ════════ -->
+<div class="modal-overlay" id="modal-sf-close" onclick="if(event.target===this)closeModal('modal-sf-close')">
+  <div class="modal">
+    <div class="modal-hd">
+      <div class="modal-title" id="sf-close-title">標記結案</div>
+      <button class="modal-close" onclick="closeModal('modal-sf-close')">✕</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="sf-close-code">
+      <div id="sf-close-warn" style="display:none;padding:8px 12px;margin-bottom:12px;border-radius:8px;background:var(--warning-bg);color:var(--warning);font-size:12px"></div>
+      <div id="sf-close-summary" style="display:flex;flex-wrap:wrap;gap:6px 22px;padding:10px 12px;margin-bottom:14px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);font-size:12px"></div>
+      <div class="form-label" style="margin-bottom:8px">這案的盈虧要怎麼處理？</div>
+      <label style="display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);border-radius:8px;margin-bottom:8px;cursor:pointer">
+        <input type="radio" name="sf-close-choice" value="company" checked onchange="sfCloseChoiceChange()" style="margin-top:3px">
+        <span><b style="font-size:13px">由公司吸收（不轉）</b><div style="font-size:11px;color:var(--text3);margin-top:2px">盈虧留在公司，不記到任何人身上。</div></span>
+      </label>
+      <label id="sf-close-opt-shareholder" style="display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);border-radius:8px;cursor:pointer">
+        <input type="radio" name="sf-close-choice" value="shareholder" onchange="sfCloseChoiceChange()" style="margin-top:3px">
+        <span style="flex:1"><b style="font-size:13px">轉入股東往來</b><div style="font-size:11px;color:var(--text3);margin-top:2px" id="sf-close-shareholder-hint"></div>
+          <select class="form-select" id="sf-close-account" style="margin-top:8px"></select></span>
+      </label>
+      <div style="font-size:11px;color:var(--text3);margin-top:10px;line-height:1.6">不分潤個案本來就不進分潤試算和淨利潤表，不論選哪一個，都不會影響其他案子的分潤。轉入後可以在「股東資金往來」該帳戶取消。</div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('modal-sf-close')">取消</button>
+      <button class="btn btn-primary" id="sf-close-submit" onclick="sfSubmitCaseClose()">結案</button>
+    </div>
+  </div>
+</div>
+
 <!-- ════════ MODAL: EDIT CASE ════════ -->
 <div class="modal-overlay" id="modal-edit-case" onclick="if(event.target===this)closeModal('modal-edit-case')">
   <div class="modal">
@@ -4452,11 +4482,11 @@ body.auth-pending .auth-screen{display:flex}
 <!-- TOAST -->
 <div class="toast" id="toast"></div>
 
-<script src="js/core/types.js?v=96582fa0"></script>
-<script src="js/core/config.js?v=96582fa0"></script>
-<script src="js/core/data.js?v=96582fa0"></script>
-<script src="js/core/accounting.js?v=96582fa0"></script>
-<script src="js/core/ui.js?v=96582fa0"></script>
+<script src="js/core/types.js?v=0e6eefb5"></script>
+<script src="js/core/config.js?v=0e6eefb5"></script>
+<script src="js/core/data.js?v=0e6eefb5"></script>
+<script src="js/core/accounting.js?v=0e6eefb5"></script>
+<script src="js/core/ui.js?v=0e6eefb5"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   loadData(); // 從 localStorage 還原資料
@@ -4935,29 +4965,29 @@ function payreqVendorPickerMouseDown(input) {
 
 
 </script>
-<script src="js/modules/payables.js?v=96582fa0"></script>
+<script src="js/modules/payables.js?v=0e6eefb5"></script>
 <script>
 
 </script>
-<script src="js/modules/receivables.js?v=96582fa0"></script>
-<script src="js/modules/profit.js?v=96582fa0"></script>
-<script src="js/modules/expenses.js?v=96582fa0"></script>
-<script src="js/modules/cases.js?v=96582fa0"></script>
-<script src="js/modules/clients.js?v=96582fa0"></script>
-<script src="js/modules/vendors.js?v=96582fa0"></script>
-<script src="js/modules/attendance.js?v=96582fa0"></script>
-<script src="js/modules/payreq.js?v=96582fa0"></script>
-<script src="js/modules/feedback.js?v=96582fa0"></script>
-<script src="js/modules/systemnotes.js?v=96582fa0"></script>
-<script src="js/modules/employees.js?v=96582fa0"></script>
-<script src="js/modules/payroll.js?v=96582fa0"></script>
-<script src="js/modules/overhead.js?v=96582fa0"></script>
-<script src="js/modules/cash.js?v=96582fa0"></script>
-<script src="js/modules/shareholderfunds.js?v=96582fa0"></script>
-<script src="js/modules/tax.js?v=96582fa0"></script>
-<script src="js/modules/profitshare.js?v=96582fa0"></script>
-<script src="js/modules/invoicerequest.js?v=96582fa0"></script>
-<script src="js/modules/receipts.js?v=96582fa0"></script>
-<script src="js/modules/mobile.js?v=96582fa0"></script>
+<script src="js/modules/receivables.js?v=0e6eefb5"></script>
+<script src="js/modules/profit.js?v=0e6eefb5"></script>
+<script src="js/modules/expenses.js?v=0e6eefb5"></script>
+<script src="js/modules/cases.js?v=0e6eefb5"></script>
+<script src="js/modules/clients.js?v=0e6eefb5"></script>
+<script src="js/modules/vendors.js?v=0e6eefb5"></script>
+<script src="js/modules/attendance.js?v=0e6eefb5"></script>
+<script src="js/modules/payreq.js?v=0e6eefb5"></script>
+<script src="js/modules/feedback.js?v=0e6eefb5"></script>
+<script src="js/modules/systemnotes.js?v=0e6eefb5"></script>
+<script src="js/modules/employees.js?v=0e6eefb5"></script>
+<script src="js/modules/payroll.js?v=0e6eefb5"></script>
+<script src="js/modules/overhead.js?v=0e6eefb5"></script>
+<script src="js/modules/cash.js?v=0e6eefb5"></script>
+<script src="js/modules/shareholderfunds.js?v=0e6eefb5"></script>
+<script src="js/modules/tax.js?v=0e6eefb5"></script>
+<script src="js/modules/profitshare.js?v=0e6eefb5"></script>
+<script src="js/modules/invoicerequest.js?v=0e6eefb5"></script>
+<script src="js/modules/receipts.js?v=0e6eefb5"></script>
+<script src="js/modules/mobile.js?v=0e6eefb5"></script>
 </body>
 </html>
