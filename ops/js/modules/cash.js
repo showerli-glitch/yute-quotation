@@ -411,7 +411,7 @@ function cashCompute() {
   if (withEst.length) estLines.push(mk('liability', '個案預估', `預估還要付（${futureOut.length} 案）`, futureOut.reduce((s, x) => s + x.e.remainingCost, 0),
     futureOut.map(x => `${x.c.name} ${cashMoney(x.e.remainingCost)}`).join('；') || '沒有', 'auto'));
   // 沒有排除任何個案：照結算規則（扣已付薪資、已付分潤款）。有排除的：只算列入預估個案的分潤，
-  // 薪資和已付分潤款先不扣（扣了會少算要付的錢），全部填完後才精準。
+  // 一樣扣已付薪資、已付分潤款和結案後抵扣（排除的個案已整案當成不是自己的錢，夠蓋它們那份分潤）。
   const estCodes = new Set(withEst.map(x => x.c.code));
   const estCaseRows = run ? run.caseRows.filter(x => estCodes.has(x.code)) : [];
   const complete = !!run && !noEst.length;
@@ -419,7 +419,12 @@ function cashCompute() {
     const fromEst = estCaseRows.reduce((t, x) => t + x.caseNet * (Number(x.ratios?.[r.person]) || 0), 0);
     return complete
       ? { person: r.person, name: r.name, owed: Math.max(0, r.unpaid), net: r.net, detail: `預估分到 ${cashMoney(r.net)}，扣已付薪資 ${cashMoney(r.salary)}、已付分潤款 ${cashMoney(r.bonus)}${r.adjustment ? `、結案後抵扣 ${cashMoney(r.adjustment)}` : ''}` }
-      : { person: r.person, name: r.name, owed: Math.max(0, fromEst), net: fromEst, detail: `列入預估的 ${withEst.length} 案分到 ${cashMoney(fromEst)}；有個案排除，薪資、已付分潤款先不扣` };
+      : (() => {
+        const available = fromEst - (Number(r.salary) || 0) - (Number(r.bonus) || 0);
+        const adjustment = Math.min(Math.max(0, available), Number(r.outstandingAdjustment) || 0);
+        return { person: r.person, name: r.name, owed: Math.max(0, available - adjustment), net: fromEst,
+          detail: `列入預估的 ${withEst.length} 案分到 ${cashMoney(fromEst)}，扣已付薪資 ${cashMoney(r.salary)}、已付分潤款 ${cashMoney(r.bonus)}${adjustment ? `、結案後抵扣 ${cashMoney(adjustment)}` : ''}` };
+      })();
   }).filter(r => Math.abs(r.net) > 0.5 || r.owed > 0.5);
   people.forEach(r => estLines.push(mk('liability', '未領分潤', `${r.name} 預估分潤`, r.owed, r.detail, 'auto')));
   const estTax = Math.abs(estCaseRows.reduce((t, x) => t + (Number(x.taxReserve) || 0), 0));
@@ -840,7 +845,7 @@ function cashRender() {
   const estSummary = r.run
     ? `列入預估的 ${r.open.filter(x => x.e).length} 案（填了預估 ${r.open.filter(x => x.e && !x.e.asIs).length} 案、照目前數字 ${r.asIs.length} 案）：預估毛利 ${cashMoney(r.open.filter(x => x.e).reduce((t, x) => t + x.e.gross, 0))}；${r.people.map(p => `${cashEsc(p.name)} 還要分 ${cashMoney(p.owed)}`).join('、') || '沒有其他人要分'}；<b>李鎮宇${r.complete ? '（含公司保留）' : ''}預估可分 ${cashMoney(r.myShare)}</b>。`
       + `未結算的公司開銷 ${cashMoney(r.run.overheadTotal)}（${cashEsc(r.run.claimMonths)}）照毛利比例分攤到全部未結算個案（只算到這個月，之後的攤提不算）。`
-      + (r.complete ? '已扣彭、連已領薪資和已付分潤款。' : `不列入預估 ${r.noEstimate.length} 案（${r.noEstimate.map(c => cashEsc(c.name)).join('、')}）：這些個案在「含預估利潤」裡照保守排除，分潤先不扣已領薪資和已付分潤款。`)
+      + (r.complete ? '已扣彭、連已領薪資和已付分潤款。' : `已扣彭、連已領薪資和已付分潤款。不列入預估 ${r.noEstimate.length} 案（${r.noEstimate.map(c => cashEsc(c.name)).join('、')}）：這些個案在「含預估利潤」裡照保守排除。`)
     : '所有未結算個案都不列入預估，「含預估利潤」和保守一樣。勾選「列入」的個案，會照淨利潤儀表的規則（公司開銷分攤、預留營所稅、扣已付薪資和分潤款）算出每個人預估可分多少。';
 
   const viewing = cashViewSnapshotId != null ? CASH_SNAPSHOTS.find(s => String(s.id) === String(cashViewSnapshotId)) : null;
