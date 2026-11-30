@@ -210,8 +210,8 @@ const POST_SPLIT_CHANGES = {
     literalChanges: [['const OPS_AUTH_SESSION_HOURS = 4;', 'const OPS_AUTH_SESSION_HOURS = 8;']],
   },
   'ops/js/modules/payables.js': {
-    reason: 'payable vendor picker sorted by vendor code (claude/vendor-delete-and-sort); payable attachments button (claude/pwa-polish); profit payee follows 分潤領款人, stale profit-case checkboxes cleared, settled-only profit cases confirmed, duplicate-entry warnings and delete audit (claude/case-settings); 公司不固定支出連結 and the overhead link / amortization view (claude/overhead-payable-link); rent counted once and fixed overhead link kept on edit (claude/fixed-overhead-fixes)',
-    changed: ['openAddPayableModal', 'openEditPayableModal', 'renderPayable', 'apTogglePaymentType', 'submitAddPayable', 'deletePayableConfirm', 'markPaid', 'pyRebuildAdditionalPayableOverhead'],
+    reason: 'payable vendor picker sorted by vendor code (claude/vendor-delete-and-sort); payable attachments button (claude/pwa-polish); profit payee follows 分潤領款人, stale profit-case checkboxes cleared, settled-only profit cases confirmed, duplicate-entry warnings and delete audit (claude/case-settings); 公司不固定支出連結 and the overhead link / amortization view (claude/overhead-payable-link); rent counted once and fixed overhead link kept on edit (claude/fixed-overhead-fixes); 設定附件連結 shows the row 單據 and a drop box (claude/desktop-receipt-drop)',
+    changed: ['openAddPayableModal', 'openEditPayableModal', 'renderPayable', 'apTogglePaymentType', 'submitAddPayable', 'deletePayableConfirm', 'markPaid', 'pyRebuildAdditionalPayableOverhead', 'openLinks'],
     appendedAfter: '\n// ── Post-split additions (not part of the verbatim move) ──',
   },
   'ops/js/modules/expenses.js': {
@@ -219,8 +219,8 @@ const POST_SPLIT_CHANGES = {
     changed: ['expenseRowActions', 'submitBatchExpense', 'deleteExpense', 'renderExpense'],
   },
   'ops/js/modules/payreq.js': {
-    reason: 'own rejected pay request editable by name; edit modal re-enables save (claude/payreq-applicant-fix); duplicate-entry warnings and delete audit (claude/case-settings)',
-    changed: ['openEditPayreqModal', 'renderPayreq', 'submitPayReq'],
+    reason: 'own rejected pay request editable by name; edit modal re-enables save (claude/payreq-applicant-fix); duplicate-entry warnings and delete audit (claude/case-settings); desktop 單據 drop box, 單據（N） buttons, edit keeps invoiceLink／receiptLink (claude/desktop-receipt-drop)',
+    changed: ['openPayreqModal', 'openEditPayreqModal', 'renderPayreq', 'submitPayReq'],
   },
   'ops/js/core/ui.js': {
     reason: 'shared duplicate-entry warnings and delete-audit helper (claude/case-settings)',

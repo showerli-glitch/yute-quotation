@@ -268,7 +268,9 @@ function openLinks(id) {
   if (!pyLinkTarget) return;
   document.getElementById('link-invoice').value = pyLinkTarget.invoiceLink || '';
   document.getElementById('link-receipt').value = pyLinkTarget.receiptLink || '';
+  receiptClearQueued('links-modal');
   openModal('modal-links');
+  receiptRenderLinksModal();
 }
 function saveLinks() {
   if (!requireManage('payable')) return;

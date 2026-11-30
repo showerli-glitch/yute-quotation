@@ -23,7 +23,9 @@ let receiptTokenClient = null;
 let receiptBusy = false;
 // Where the next picked files go: { kind: 'form', form: 'expense'|'payreq' } or { kind: 'row', collection, id }.
 let receiptTarget = null;
-const receiptPending = { expense: [], payreq: [] };
+const receiptPending = { expense: [], payreq: [], payreqDesk: [] };
+// Runs once when the Drive consent succeeds (used by files dropped before Drive was connected).
+let receiptAfterConnect = null;
 
 function receiptFolderId() {
   return RECEIPT_FOLDERS[currentUser?.id] || '';
@@ -41,15 +43,17 @@ function receiptConnect() {
       client_id: OPS_GOOGLE_CLIENT_ID,
       scope: RECEIPT_DRIVE_SCOPE,
       callback: resp => {
+        const after = receiptAfterConnect;
+        receiptAfterConnect = null;
         if (resp && resp.access_token) {
           receiptToken = resp.access_token;
           receiptTokenAt = Date.now();
-          showToast('雲端硬碟已連線，請再按一次', 'success');
+          if (after) after(); else showToast('雲端硬碟已連線，請再按一次', 'success');
         } else {
           showToast('雲端硬碟授權失敗：' + ((resp && (resp.error_description || resp.error)) || '已取消'), 'error');
         }
       },
-      error_callback: () => showToast('雲端硬碟授權視窗被關閉或擋下', 'error'),
+      error_callback: () => { receiptAfterConnect = null; showToast('雲端硬碟授權視窗被關閉或擋下', 'error'); },
     });
   }
   receiptTokenClient.requestAccessToken({ prompt: receiptToken ? '' : 'consent' });
@@ -139,6 +143,7 @@ async function receiptUploadMany(files) {
 
 function receiptRenderBusy() {
   document.querySelectorAll('[data-receipt-busy]').forEach(el => { el.disabled = receiptBusy; });
+  receiptRenderDropZones();
 }
 
 // Called by the hidden file inputs.
@@ -157,6 +162,7 @@ function receiptDeliver(target, atts) {
   } else if (target.kind === 'form') {
     receiptPending[target.form].push(...atts);
     if (typeof mobileRenderAttachChips === 'function') mobileRenderAttachChips();
+    receiptRenderFormList();
   } else if (target.kind === 'row') {
     const row = receiptRow(target.collection, target.id);
     if (!row) { showToast('找不到要加單據的紀錄', 'error'); return; }
@@ -187,8 +193,10 @@ function receiptCanAttach(collection, row) {
 function receiptRefreshViews() {
   if (typeof renderExpense === 'function') renderExpense();
   if (typeof renderPayreq === 'function') renderPayreq();
+  if (typeof renderPayable === 'function') renderPayable();
   if (typeof mobileRenderOwnPage === 'function' && typeof MOBILE_OWN_PAGES !== 'undefined' && MOBILE_OWN_PAGES.includes(currentPage)) mobileRenderOwnPage(currentPage);
   receiptRenderAttachModal();
+  receiptRenderLinksModal();
 }
 
 // ── pickers (all start from a tap) ──
@@ -226,6 +234,7 @@ function receiptOpenAttachModal(collection, id) {
   const row = receiptRow(collection, id);
   if (!row) return;
   receiptModalTarget = { collection, id };
+  receiptClearQueued('attach-modal');
   openModal('modal-attachments');
   receiptRenderAttachModal();
 }
@@ -244,10 +253,174 @@ function receiptRenderAttachModal() {
   list.appendChild(receiptAttachmentEls(row));
   const can = receiptCanAttach(receiptModalTarget.collection, row);
   document.getElementById('rc-modal-actions').hidden = !can;
+  const drop = document.getElementById('rc-modal-drop');
+  if (drop) drop.hidden = !can;
 }
 
 function receiptModalPick(mode) {
   if (!receiptModalTarget) return;
   const target = { kind: 'row', ...receiptModalTarget };
   if (mode === 'link') receiptAddLink(target); else receiptPick(target, mode);
+}
+
+
+// ── drop zones (desktop): drag photos／PDFs onto a dashed box, or click it to pick files ──
+// <div class="rc-drop" data-rc-drop="NAME"> in index.html; NAME picks where the files go (receiptDropTarget).
+// A drop is not a "tap" for the browser, so when Drive is not connected yet the files wait in the box
+// and the next click on the box opens the Google consent, then uploads them.
+let receiptQueued = null; // { zone, target, files }
+
+function receiptDropTarget(zone) {
+  if (zone === 'payreq-form') return { kind: 'form', form: 'payreqDesk' };
+  if (zone === 'attach-modal') return receiptModalTarget ? { kind: 'row', ...receiptModalTarget } : null;
+  if (zone === 'links-modal') return typeof pyLinkTarget !== 'undefined' && pyLinkTarget ? { kind: 'row', collection: 'PAYABLES', id: pyLinkTarget.id } : null;
+  return null;
+}
+
+function receiptAcceptable(file) {
+  return /^image\//.test(file.type || '') || file.type === 'application/pdf' || /\.(pdf|jpe?g|png|gif|webp|heic|heif)$/i.test(file.name || '');
+}
+
+async function receiptSendFiles(target, files) {
+  const uploaded = await receiptUploadMany(files);
+  if (uploaded.length) receiptDeliver(target, uploaded);
+}
+
+function receiptDropFiles(zone, fileList) {
+  const target = receiptDropTarget(zone);
+  if (!target || !currentUser) return;
+  if (receiptBusy) { showToast('單據還在上傳中，請稍候', 'warning'); return; }
+  const files = [...(fileList || [])];
+  const ok = files.filter(receiptAcceptable);
+  if (!ok.length) { if (files.length) showToast('只能上傳照片或 PDF', 'error'); return; }
+  if (ok.length < files.length) showToast(`略過 ${files.length - ok.length} 個不是照片或 PDF 的檔案`, 'warning');
+  if (!receiptFolderId()) { showToast('您的單據資料夾尚未設定，請通知管理員', 'error'); return; }
+  if (receiptTokenValid()) { receiptQueued = null; receiptRenderDropZones(); receiptSendFiles(target, ok); return; }
+  receiptQueued = { zone, target, files: ok };
+  receiptRenderDropZones();
+  showToast(`已收到 ${ok.length} 個檔案，請按框框連線雲端硬碟後上傳`);
+}
+
+function receiptDropClick(zone) {
+  if (receiptBusy) return;
+  const target = receiptDropTarget(zone);
+  if (!target) return;
+  if (receiptQueued && receiptQueued.zone === zone) {
+    if (receiptTokenValid()) { const q = receiptQueued; receiptQueued = null; receiptRenderDropZones(); receiptSendFiles(q.target, q.files); return; }
+    receiptAfterConnect = () => { const q = receiptQueued; receiptQueued = null; receiptRenderDropZones(); if (q) receiptSendFiles(q.target, q.files); };
+    receiptConnect();
+    return;
+  }
+  receiptPick(target, 'any');
+}
+
+function receiptRenderDropZones() {
+  document.querySelectorAll('.rc-drop[data-rc-drop]').forEach(el => {
+    const zone = el.dataset.rcDrop;
+    const queued = receiptQueued && receiptQueued.zone === zone ? receiptQueued.files.length : 0;
+    el.classList.toggle('rc-drop-busy', receiptBusy);
+    el.classList.toggle('rc-drop-queued', !!queued && !receiptBusy);
+    let title = '把照片或 PDF 拖到這裡';
+    let sub = '或點這裡選檔案（可一次選多個）';
+    if (receiptBusy) { title = '上傳中…'; sub = '請稍候，完成後會列在上面'; }
+    else if (queued) { title = `已收到 ${queued} 個檔案，還沒上傳`; sub = '按這裡連線雲端硬碟後開始上傳'; }
+    const t = el.querySelector('.rc-drop-title'); if (t) t.textContent = title;
+    const s = el.querySelector('.rc-drop-sub'); if (s) s.textContent = sub;
+  });
+}
+
+// Dropped files that miss the box must not replace the page (the browser would open the photo and lose the form).
+(function receiptBindDropZones() {
+  const zoneOf = e => (e.target && e.target.closest ? e.target.closest('.rc-drop[data-rc-drop]') : null);
+  const hasFiles = e => !!e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
+  document.addEventListener('dragover', e => {
+    if (!hasFiles(e)) return;
+    const zone = zoneOf(e);
+    document.querySelectorAll('.rc-drop-over').forEach(el => { if (el !== zone) el.classList.remove('rc-drop-over'); });
+    if (!zone && e.defaultPrevented) return; // another drop box (e.g. 問題回報) handles it
+    e.preventDefault();
+    e.dataTransfer.dropEffect = zone ? 'copy' : 'none';
+    if (zone) zone.classList.add('rc-drop-over');
+  });
+  document.addEventListener('dragleave', e => {
+    const zone = zoneOf(e);
+    if (zone && !zone.contains(e.relatedTarget)) zone.classList.remove('rc-drop-over');
+  });
+  document.addEventListener('drop', e => {
+    if (!hasFiles(e)) return;
+    document.querySelectorAll('.rc-drop-over').forEach(el => el.classList.remove('rc-drop-over'));
+    const zone = zoneOf(e);
+    if (!zone && e.defaultPrevented) return;
+    e.preventDefault();
+    if (zone) receiptDropFiles(zone.dataset.rcDrop, e.dataTransfer.files);
+  });
+  document.addEventListener('click', e => {
+    const zone = zoneOf(e);
+    if (zone) receiptDropClick(zone.dataset.rcDrop);
+  });
+  document.addEventListener('keydown', e => {
+    const zone = zoneOf(e);
+    if (zone && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); receiptDropClick(zone.dataset.rcDrop); }
+  });
+})();
+
+// 單據（N） button on the desktop 廠商請款申請 lists.
+function receiptPayreqAttachBtn(p) {
+  const n = Array.isArray(p.attachments) ? p.attachments.length : 0;
+  return n ? `<button class="btn btn-ghost btn-sm" style="font-size:10px" onclick="receiptOpenAttachModal('PAYABLES',${Number(p.id)})">單據（${n}）</button>` : '';
+}
+
+function receiptAttRow(a, onRemove, tag) {
+  const row = document.createElement('div');
+  row.className = 'rc-att';
+  const link = document.createElement('a');
+  link.href = a.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+  link.textContent = '📎 ' + (a.name || '單據');
+  row.appendChild(link);
+  if (tag) { const t = document.createElement('span'); t.className = 'rc-att-tag'; t.textContent = tag; row.appendChild(t); }
+  if (onRemove) {
+    const rm = document.createElement('button');
+    rm.type = 'button'; rm.textContent = '✕'; rm.title = '移除（雲端硬碟的檔案會留著）'; rm.setAttribute('aria-label', '移除單據');
+    rm.addEventListener('click', onRemove);
+    row.appendChild(rm);
+  }
+  return row;
+}
+
+// Desktop 廠商請款申請 form: files already on the row being edited, then the ones added in this form.
+function receiptRenderFormList() {
+  const box = document.getElementById('pr-atts');
+  if (!box) return;
+  box.textContent = '';
+  const editing = typeof payreqEditId !== 'undefined' && payreqEditId ? PAYABLES.find(p => Number(p.id) === Number(payreqEditId)) : null;
+  (Array.isArray(editing?.attachments) ? editing.attachments : []).forEach(a => box.appendChild(receiptAttRow(a, null, '已附')));
+  receiptPending.payreqDesk.forEach((a, i) => box.appendChild(receiptAttRow(a, () => { receiptPending.payreqDesk.splice(i, 1); receiptRenderFormList(); }, '送出後附上')));
+}
+
+function receiptResetForm() {
+  receiptPending.payreqDesk = [];
+  receiptClearQueued('payreq-form');
+  receiptRenderFormList();
+}
+
+// 設定附件連結 (payables ⋯): the row's 單據 plus a drop box; uploads are saved to the row right away.
+function receiptRenderLinksModal() {
+  const modal = document.getElementById('modal-links');
+  if (!modal || !modal.classList.contains('open') || typeof pyLinkTarget === 'undefined' || !pyLinkTarget) return;
+  const box = document.getElementById('link-atts');
+  if (box) {
+    box.textContent = '';
+    const atts = Array.isArray(pyLinkTarget.attachments) ? pyLinkTarget.attachments : [];
+    if (!atts.length) { const e = document.createElement('div'); e.className = 'rc-empty'; e.textContent = '還沒有單據'; box.appendChild(e); }
+    atts.forEach(a => box.appendChild(receiptAttRow(a)));
+  }
+  const inv = document.getElementById('link-invoice');
+  if (inv && !inv.value.trim() && pyLinkTarget.invoiceLink) inv.value = pyLinkTarget.invoiceLink;
+  receiptRenderDropZones();
+}
+
+// Files waiting in a box belong to the row that was open when they were dropped; opening another row drops them.
+function receiptClearQueued(zone) {
+  if (receiptQueued && receiptQueued.zone === zone) receiptQueued = null;
+  receiptRenderDropZones();
 }

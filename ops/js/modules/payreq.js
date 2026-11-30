@@ -34,6 +34,7 @@ function openPayreqModal() {
   if (titleEl) titleEl.textContent = '廠商請款申請';
   const btn = document.getElementById('pr-submit-btn');
   if (btn) { btn.textContent = '送出申請'; btn.disabled = false; }
+  receiptResetForm();
   openModal('modal-payreq');
 }
 
@@ -80,6 +81,7 @@ function openEditPayreqModal(id) {
   const btn = document.getElementById('pr-submit-btn');
   // 剛送出一筆後按鈕會停在停用狀態；新增視窗會恢復，編輯視窗也要恢復，否則「儲存修改」按不下去。
   if (btn) { btn.textContent = '儲存修改'; btn.disabled = false; }
+  receiptResetForm();
   openModal('modal-payreq');
 }
 
@@ -175,10 +177,15 @@ function submitPayReq() {
   if (payreqEditId) {
     const row = PAYABLES.find(x => Number(x.id) === Number(payreqEditId) && (x.status === 'pending' || x.status === 'rejected'));
     if (!row) { payreqSubmitting = false; if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = '儲存修改'; } showToast('找不到要更新的待審核或已退回請款', 'error'); return; }
-    Object.assign(row, data, { id: row.id, status: 'pending' });
+    // 編輯不能清掉已經有的請款單／發票連結（上傳單據時自動填的也在這兩欄）。
+    Object.assign(row, data, { id: row.id, status: 'pending', invoiceLink: row.invoiceLink || '', receiptLink: row.receiptLink || '' });
+    if (receiptPending.payreqDesk.length) receiptApplyTo(row, receiptPending.payreqDesk);
   } else {
-    PAYABLES.push({ id: pyNextId++, ...data });
+    const created = { id: pyNextId++, ...data };
+    PAYABLES.push(created);
+    if (receiptPending.payreqDesk.length) receiptApplyTo(created, receiptPending.payreqDesk);
   }
+  receiptPending.payreqDesk = [];
   payreqEditId = null;
 
   renderPayable();
@@ -290,6 +297,7 @@ function renderPayreq() {
               ${manage ? `<button class="btn btn-sm" style="background:var(--success-bg);color:var(--success);border:1px solid rgba(110,184,148,0.3)" onclick="approveReq(${p.id})">核准</button>
               <button class="btn btn-ghost btn-sm" onclick="rejectPayreq(${p.id})">退回</button>
               <select class="filter-select compact-action-select" aria-label="請款單操作" onchange="payreqDocumentAction(this,${p.id})"><option value="">選項⋯</option><option value="clone">複製單據</option><option value="edit">編輯單據</option><option value="delete">刪除單據</option></select>` : (canApplySelf('payreq') ? `<button class="btn btn-ghost btn-sm" onclick="clonePayreq(${p.id})">複製</button>` : '<span style="font-size:11px;color:var(--text3)">唯讀</span>')}
+              ${receiptPayreqAttachBtn(p)}
             </div>
           </td>
         </tr>`).join('');
@@ -311,6 +319,7 @@ function renderPayreq() {
           <td style="white-space:nowrap">
             <div style="display:flex;align-items:center;gap:4px">
               ${(manage || p.person === currentUser.id || p.person === currentUser.name) ? `<select class="filter-select compact-action-select" aria-label="請款單操作" onchange="payreqDocumentAction(this,${p.id})"><option value="">選項⋯</option><option value="clone">複製單據</option><option value="edit">修改並重送</option>${manage?'<option value="delete">刪除單據</option>':''}</select>` : ''}
+              ${receiptPayreqAttachBtn(p)}
             </div>
           </td>
         </tr>`).join('');

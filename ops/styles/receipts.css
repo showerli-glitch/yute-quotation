@@ -5,6 +5,27 @@
 .rc-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
 .rc-actions[hidden]{display:none}
 .rc-note{font-size:12px;color:var(--text3);margin-top:10px;line-height:1.6}
+/* drop box: drag photos／PDFs in, or click to pick (desktop forms and modals) */
+.rc-drop{border:1.5px dashed var(--border2);border-radius:10px;padding:16px 12px;text-align:center;cursor:pointer;background:var(--surface2);transition:border-color .15s,background .15s;outline:none;user-select:none}
+.rc-drop:hover,.rc-drop:focus-visible{border-color:var(--accent)}
+.rc-drop.rc-drop-over{border-color:var(--accent);border-style:solid;background:var(--accent2,rgba(200,169,110,.12))}
+.rc-drop.rc-drop-queued{border-color:var(--accent);border-style:solid}
+.rc-drop.rc-drop-busy{opacity:.6;cursor:progress}
+.rc-drop-title{font-size:13px;font-weight:700;color:var(--text)}
+.rc-drop-sub{font-size:11px;color:var(--text3);margin-top:4px}
+.rc-drop-row{display:flex;gap:8px;align-items:stretch}
+.rc-drop-row .rc-drop{flex:1}
+.rc-drop-wrap{margin-top:12px}
+.rc-drop-wrap[hidden]{display:none}
+.rc-form-list{display:flex;flex-direction:column;gap:6px}
+.rc-form-list:not(:empty){margin-bottom:8px}
+.rc-att{display:flex;align-items:center;gap:8px;font-size:13px;min-width:0}
+.rc-att a{color:var(--text);text-decoration:underline;word-break:break-all}
+.rc-att-tag{font-size:10px;color:var(--text3);white-space:nowrap}
+.rc-att button{background:none;border:none;color:var(--text3);cursor:pointer;font-size:13px;padding:2px 6px}
+.rc-att button:hover{color:var(--danger,#c0392b)}
+/* phones already have 拍照／選檔案 buttons in the 單據 window; dragging is a desktop thing */
+@media(pointer:coarse){#rc-modal-drop{display:none}}
 @media(max-width:1023px){
   .rc-links a{min-height:44px;display:flex;align-items:center}
 }
