@@ -2,7 +2,8 @@
 // 1. 跨年營業稅：去年 11–12 月那期要到今年 1/15 才申報，1/1 起不能提早消失。
 // 2. 本期結算日固定當天（存的是現在算出來的數字）。
 // 3. 金額輸入：「30萬」看不懂、空白都擋下來，不再存成 30／0；借款等不能是負數。
-// 4. 今日可動用＝銀行餘額 − 還沒付的 − 安全水位（不算還沒收的）。
+// 4. 今日可動用＝銀行餘額 ＋ 90 天內會收的 − 90 天內要付的 − 安全水位。
+// 5. 權限：資金試算、股東資金往來放進員工權限設定。
 // Mock cloud only; never touches production.
 //
 // Run:  PLAYWRIGHT_CORE=/tmp/ops-smoke/node_modules/playwright-core/index.mjs \
@@ -65,15 +66,54 @@ const st = await page.evaluate(() => {
 });
 check('結算日固定當天：欄位鎖住，就算改了值，存下來的仍是 2026-11-30', st.disabled && st.added === 1 && st.date === '2026-11-30', st);
 
-// 4. 今日可動用
-const today = await page.evaluate(() => {
+// 4. 今日可動用（90 天內）
+const w90 = await page.evaluate(() => {
+  const loan = CASH_ITEMS.find(i => i.kind === 'loan');
+  loan.amount = 2400000; loan.monthlyPayment = 80000; loan.payDay = 15;
+  PAYABLES.push({ id: pyNextId++, vendor: 'QA票近', summary: 'QA', amount: 10000, status: 'approved', ticket: '2026-12-20', paymentType: 'vendor' });
+  PAYABLES.push({ id: pyNextId++, vendor: 'QA票遠', summary: 'QA', amount: 70000, status: 'approved', ticket: '2027-06-20', paymentType: 'vendor' });
   cashRender();
   const r = cashCompute();
-  const bank = r.lines.filter(l => l.group === '銀行帳戶').reduce((t, l) => t + l.amount, 0);
+  const w = cashWithin90(r);
+  const line = l => r.lines.find(x => x.label.startsWith(l));
   const card = [...document.querySelectorAll('#cash-container .kpi-card')].find(c => c.querySelector('.kpi-label')?.textContent === '今日可動用');
-  return { shown: card?.querySelector('.kpi-val')?.textContent, exp: cashMoney(bank - r.liabilities - r.safety), sub: card?.querySelector('.kpi-sub')?.textContent || '', notUsesReceivable: r.assets !== bank };
+  return { end: w.end, loanDue: line(loan.name)?.due90, loanAmt: line(loan.name)?.amount, checkDue: line('已開支票未兌現')?.due90, checkAmt: line('已開支票未兌現')?.amount,
+    taxDue: line('預留營所稅')?.due90, taxAmt: line('預留營所稅')?.amount, shown: card?.querySelector('.kpi-val')?.textContent, exp: cashMoney(w.available), sub: card?.querySelector('.kpi-sub')?.textContent || '',
+    manual: w.bank + w.incoming - w.outgoing - r.safety === w.available };
 });
-check('多一張「今日可動用」＝銀行餘額 − 還沒付的 − 安全水位（不算還沒收的）', today.shown === today.exp && today.sub.includes('只看銀行') && today.sub.includes('不算還沒收的'), today);
+check('90 天到 2027-02-28；借款填每月 15 號還 8 萬：只扣 12/15、1/15、2/15 三期 24 萬', w90.end === '2027-02-28' && w90.loanDue === 240000 && w90.loanAmt === 2400000, w90);
+check('支票只扣票期在 90 天內的；營所稅 2027-05-31 才繳，不扣', w90.checkAmt - w90.checkDue >= 70000 && w90.taxDue === 0, w90);
+check('卡片「今日可動用」＝銀行＋90 天內會收的−90 天內要付的−安全水位，說明寫 90 天後才付的不扣', w90.shown === w90.exp && w90.manual && w90.sub.includes('90 天內（到 2027-02-28）') && w90.sub.includes('90 天後才付的'), w90);
+const soon = await page.evaluate(() => {
+  CASH_SETTINGS = { ...CASH_SETTINGS, estimateExclude: [] };
+  const c = cashOpenCases().find(x => !cashEstimateRow(x.code));
+  const a = cashCaseActuals(c);
+  CASH_ESTIMATES.push({ id: cashEstNextId++, caseCode: c.code, caseName: c.name, finalRevenue: a.collected + a.billedOpen + 500000, finalCost: a.recordedCost, date: '2026-11-30' });
+  cashRender();
+  const before = cashWithin90(cashCompute()).incoming;
+  const box = document.querySelector(`#cash-container tr[data-cash-case="${c.code}"] .cash-est-soon`);
+  if (box) { box.checked = true; box.dispatchEvent(new Event('change')); }
+  const after = cashWithin90(cashCompute()).incoming;
+  return { hasBox: !!box, diff: after - before, flag: cashEstimateRow(c.code).soon };
+});
+check('預估還可收勾「90 天內收」才算進今日可動用（多 50 萬）', soon.hasBox && soon.flag === true && soon.diff === 500000, soon);
+
+// 5. 權限
+const perm = await page.evaluate(() => {
+  const mods = EMP_PERM_MODULES.map(m => m.key);
+  const out = { mods: mods.includes('cash') && mods.includes('shareholder'), ncFilled: USER_PERMISSIONS.nc?.cash === 'manage' && USER_PERMISSIONS.nc?.shareholder === 'manage' };
+  const real = currentUser;
+  currentUser = USERS.find(u => u.id === 'peng'); out.pengNone = !cashCanAccess() && !sfCanAccess();
+  USER_PERMISSIONS.peng = { ...USER_PERMISSIONS.peng, cash: 'view_all' };
+  out.pengView = cashCanAccess() && !cashCanManage(); out.pengRequire = cashRequire();
+  delete USER_PERMISSIONS.peng.cash;
+  currentUser = real;
+  USER_PERMISSIONS.shower = { ...USER_PERMISSIONS.shower, cash: 'none' }; out.ownerAlways = cashCanManage(); USER_PERMISSIONS.shower.cash = 'manage';
+  openEmployeeModal('nc'); out.modalNc = document.getElementById('ep-cash')?.value; out.modalSf = document.getElementById('ep-shareholder')?.value; closeModal('modal-employee');
+  return out;
+});
+check('員工權限設定多了「資金試算」「股東資金往來」；鄭詩褣原本有的自動帶完整管理，編輯視窗也顯示完整管理', perm.mods && perm.ncFilled && perm.modalNc === 'manage' && perm.modalSf === 'manage', perm);
+check('彭俞豪預設無權限；設成查看全部後看得到但不能改；李鎮宇本人永遠完整管理', perm.pengNone && perm.pengView && perm.pengRequire === false && perm.ownerAlways, perm);
 await ctx.close();
 
 const fails = await H.finish(outJson);

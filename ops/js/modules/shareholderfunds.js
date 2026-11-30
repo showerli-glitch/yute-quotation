@@ -19,8 +19,13 @@ const SF_ADJUST_REASONS = {
 };
 let sfViewCode = null;
 
+// 權限放進員工權限設定的「股東資金往來」（cash.js 的 cashModuleLevel）；完整管理才能修改。
 function sfCanAccess() {
-  return !!currentUser && ['shower', 'nc'].includes(currentUser.id);
+  return typeof cashModuleLevel === 'function' ? cashModuleLevel('shareholder') !== 'none' : (!!currentUser && ['shower', 'nc'].includes(currentUser.id));
+}
+
+function sfCanManage() {
+  return typeof cashModuleLevel === 'function' ? cashModuleLevel('shareholder') === 'manage' : sfCanAccess();
 }
 
 function sfIsAccount(c) {
@@ -348,7 +353,7 @@ function sfShortfallExcluding(code, adjustId) {
 }
 
 function sfOpenAdjust(code, adjustId) {
-  if (!sfCanAccess()) { showToast('您沒有此功能的權限', 'error'); return; }
+  if (!sfCanManage()) { showToast(sfCanAccess() ? '您只有查看權限，不能修改股東資金往來' : '您沒有此功能的權限', 'error'); return; }
   const { l, row, shortfall, inflow } = sfShortfallExcluding(code, adjustId);
   if (adjustId && !row) { showToast('找不到這筆差額沖帳', 'error'); return; }
   if (!row && !(l.balanceAll < -0.5)) { showToast('這個帳戶全部付完後沒有欠款，不需要差額沖帳', 'warning'); return; }
@@ -370,7 +375,7 @@ function sfOpenAdjust(code, adjustId) {
 }
 
 function sfSubmitAdjust() {
-  if (!sfCanAccess()) { showToast('您沒有此功能的權限', 'error'); return; }
+  if (!sfCanManage()) { showToast(sfCanAccess() ? '您只有查看權限，不能修改股東資金往來' : '您沒有此功能的權限', 'error'); return; }
   const code = document.getElementById('sf-adjust-code').value;
   const editId = document.getElementById('sf-adjust-id').value;
   const c = CASES.find(x => x.code === code);
@@ -412,7 +417,7 @@ function sfSubmitAdjust() {
 }
 
 function sfDeleteAdjust(code, id) {
-  if (!sfCanAccess()) { showToast('您沒有此功能的權限', 'error'); return; }
+  if (!sfCanManage()) { showToast(sfCanAccess() ? '您只有查看權限，不能修改股東資金往來' : '您沒有此功能的權限', 'error'); return; }
   const c = CASES.find(x => x.code === code);
   const row = (c?.loanAdjustments || []).find(a => String(a.id) === String(id));
   if (!row) return;
@@ -433,7 +438,7 @@ function sfDeleteAdjust(code, id) {
 }
 
 function sfSetIncludeCash(on) {
-  if (!sfCanAccess() || typeof CASH_SETTINGS !== 'object') return;
+  if (!sfCanManage() || typeof CASH_SETTINGS !== 'object') return;
   const before = { ...CASH_SETTINGS };
   CASH_SETTINGS = { ...CASH_SETTINGS, includeLoanOwed: !!on };
   recordAuditLog('update', 'cashSettings', 'settings', before, { ...CASH_SETTINGS }, { targetLabel: '資金試算計入股東應還', riskLevel: 'medium' });
@@ -691,7 +696,7 @@ function sfDefaultCloseAccount(c) {
 }
 
 function sfOpenCaseClose(code) {
-  if (!sfCanAccess()) { showToast('您沒有此功能的權限', 'error'); return; }
+  if (!sfCanManage()) { showToast(sfCanAccess() ? '您只有查看權限，不能修改股東資金往來' : '您沒有此功能的權限', 'error'); return; }
   const c = CASES.find(x => x.code === code);
   if (!sfIsNoSplitCase(c)) { showToast('只有不分潤個案可以選擇盈虧去向', 'error'); return; }
   const closed = c.status === '結案';
@@ -740,7 +745,7 @@ function sfCloseChoiceChange() {
 }
 
 function sfSubmitCaseClose() {
-  if (!sfCanAccess()) { showToast('您沒有此功能的權限', 'error'); return; }
+  if (!sfCanManage()) { showToast(sfCanAccess() ? '您只有查看權限，不能修改股東資金往來' : '您沒有此功能的權限', 'error'); return; }
   const code = document.getElementById('sf-close-code').value;
   const c = CASES.find(x => x.code === code);
   if (!sfIsNoSplitCase(c)) { showToast('找不到這個個案', 'error'); return; }
