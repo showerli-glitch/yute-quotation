@@ -34,7 +34,7 @@ const state = () => page.evaluate(({ D, E }) => {
   const r = cashCompute();
   const row = code => { const tr = document.querySelector(`#cash-container tr[data-cash-case="${code}"]`); return tr ? { checked: tr.querySelector('.cash-est-include').checked, text: tr.innerText, bg: tr.style.background } : null; };
   const x = code => r.open.find(o => o.c.code === code);
-  return { safeOwn: r.own, estOwn: r.estimate.own, complete: r.complete, excl: [...(CASH_SETTINGS.estimateExclude || [])],
+  return { safeOwn: r.own, estOwn: r.estimate.own, complete: r.complete, excl: [...(CASH_SETTINGS.estimateExclude || [])], adv: r.advance.map(c => c.code), safeOut: r.safeExcluded.map(c => c.code), noEst: r.noEstimate.map(c => c.code),
     d: { asIs: x(D).e?.asIs, gross: x(D).e?.gross, excluded: x(D).excluded }, e: { asIs: x(E).e?.asIs, gross: x(E).e?.gross, excluded: x(E).excluded },
     rowD: row(D), rowE: row(E), btn: document.getElementById('cash-mode-est').textContent,
     hold: r.estimate.lines.find(l => l.label.startsWith('排除個案淨收款')), summary: document.getElementById('cash-est-summary').innerText };
@@ -43,13 +43,14 @@ const state = () => page.evaluate(({ D, E }) => {
 const s0 = await state();
 const dGross = 600000 - 300000 - 500000 / 1.05 * 0.05 / 2 - 100000 / 1.05 * 0.05 / 2;
 check('預設全部列入：沒填預估的尾聲案照目前數字估（收 50 萬＋已開票 10 萬−成本 30 萬−稅）', s0.d.asIs === true && close(s0.d.gross, dGross) && s0.rowD.checked && s0.rowD.text.includes('照目前數字'), { d: s0.d, row: s0.rowD });
-check('沒有排除任何個案：照結算規則（complete），明細按鍵只寫「含預估利潤」，沒有「排除個案淨收款」', s0.complete && s0.btn === '含預估利潤' && !s0.hold && !s0.excl.length, { complete: s0.complete, btn: s0.btn, excl: s0.excl });
+const advN = s0.adv.length;
+check('沒有取消任何「列入」：只有公司先墊未收回的個案自動整案排除（模擬資料有 ' + advN + ' 案），其他都列入', !s0.excl.length && JSON.stringify(s0.noEst) === JSON.stringify(s0.adv) && s0.btn === (advN ? `含預估利潤（排除 ${advN} 案）` : '含預估利潤') && s0.complete === !advN, { complete: s0.complete, btn: s0.btn, adv: s0.adv });
 
 await page.click(`#cash-container tr[data-cash-case="${E}"] .cash-est-include`);
 const s1 = await state();
 check('取消勾選新店新案：存進設定、整案排除，列變灰並標「不列入」', s1.excl.includes(E) && s1.e.excluded && s1.e.gross === undefined && !s1.rowE.checked && s1.rowE.text.includes('不列入') && s1.rowE.text.includes('排除') && !!s1.rowE.bg, { excl: s1.excl, e: s1.e, row: s1.rowE });
-check('含預估利潤多一行「排除個案淨收款」列出新店新案 $250,000；按鍵寫「排除 1 案」；說明列出排除的個案', !!s1.hold && s1.hold.detail.includes('QA新店新案 $250,000') && s1.btn === '含預估利潤（排除 1 案）' && s1.summary.includes('不列入預估 1 案（QA新店新案）') && !s1.complete, { hold: s1.hold, btn: s1.btn });
-check('保守算法不受影響', s1.safeOwn === s0.safeOwn, { before: s0.safeOwn, after: s1.safeOwn });
+check('含預估利潤多一行「排除個案淨收款」列出新店新案 $250,000；按鍵寫「排除 1 案」；說明列出排除的個案', !!s1.hold && s1.hold.detail.includes('QA新店新案 $250,000') && s1.btn === `含預估利潤（排除 ${advN + 1} 案）` && s1.summary.includes('QA新店新案') && !s1.complete, { hold: s1.hold, btn: s1.btn });
+check('保守也把新店新案整案排除（照目前數字的保守和含預估用同一份排除名單）', s1.safeOut.includes(E) && !s0.safeOut.includes(E), { before: s0.safeOut, after: s1.safeOut });
 check('有留修改紀錄', await page.evaluate(() => AUDIT_LOGS[0].targetType === 'cashSettings' && AUDIT_LOGS[0].targetLabel.includes('排除預估：QA新店新案')));
 
 // 排除中也可以先填預估，填了還是排除；重新勾選才用
@@ -61,12 +62,25 @@ check('排除中填預估：預估存下來、仍然排除，列上標「不列�
 await page.click(`#cash-container tr[data-cash-case="${E}"] .cash-est-include`);
 const s3 = await state();
 const eGross = 3000000 - 2150000 - 3000000 / 1.05 * 0.05 / 2;
-check('重新勾選：改用填的預估（不是照目前數字），回到沒有排除', !s3.e.excluded && s3.e.asIs !== true && close(s3.e.gross, eGross) && !s3.excl.includes(E) && s3.complete, { e: s3.e, excl: s3.excl });
+check('重新勾選：改用填的預估（不是照目前數字），回到沒有排除', !s3.e.excluded && s3.e.asIs !== true && close(s3.e.gross, eGross) && !s3.excl.includes(E) && s3.complete === !advN, { e: s3.e, excl: s3.excl });
 
 await page.click(`#cash-container tr[data-cash-case="${E}"] .cash-est-include`);
+// 只填發票金額、沒有發票日期（像上洋鶯歌 5% 保固款，明年底才開票請款）：不算已開發票未收，也不算進個案
+const unb = await page.evaluate(D => {
+  const before = cashCompute();
+  const row = { id: rvNextId++, case: D, caseName: 'QA尾聲案', item: 'QA保固款', invoiceAmt: 35000, receivableAmt: 35000, status: 'pending' };
+  RECEIVABLES.push(row);
+  const r = cashCompute();
+  const out = { billedSame: r.lines.find(l => l.label.startsWith('已開發票未收款')).amount === before.lines.find(l => l.label.startsWith('已開發票未收款')).amount,
+    note: r.lines.find(l => l.label.startsWith('未開票（未計入')), billedOpen: cashCaseActuals(CASES.find(c => c.code === D)).billedOpen, own: r.own === before.own && r.estimate.own === before.estimate.own };
+  RECEIVABLES.splice(RECEIVABLES.indexOf(row), 1);
+  return out;
+}, D);
+check('沒有發票日期的應收（先記好的保固款）：不算已開發票未收、不算進個案，另列「未開票（未計入）」提醒', unb.billedSame && unb.billedOpen === 100000 && unb.own && !!unb.note && unb.note.amount === 0 && unb.note.detail.includes('QA尾聲案 QA保固款 $35,000'), unb);
+
 await page.evaluate(() => { if (!CASH_ITEMS.length) cashCreateDefaults(); cashDrafts = {}; cashOpenSettle(); });
 const settle = await page.evaluate(() => document.getElementById('cash-settle-body').innerText);
-check('本期結算的檢查清單列出不列入預估的個案', settle.includes('1 個未結算個案不列入預估（QA新店新案）'), { settle: settle.slice(0, 400), toast: await page.evaluate(() => (window.__toasts || []).slice(-1)[0]) });
+check('本期結算的檢查清單列出不列入預估的個案', /個未結算個案整案排除（[^）]*QA新店新案/.test(settle), { settle: settle.slice(0, 400), toast: await page.evaluate(() => (window.__toasts || []).slice(-1)[0]) });
 await page.evaluate(() => closeModal('modal-cash-settle'));
 await waitSynced(page);
 await page.reload({ waitUntil: 'load' }); await waitReady(page);

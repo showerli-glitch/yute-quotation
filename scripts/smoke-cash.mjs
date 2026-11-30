@@ -109,7 +109,7 @@ const r1 = await page.evaluate(() => {
     approved: line('已核准未付')?.amount, pending: line('待審核請款')?.amount, billed: line('已開發票未收款')?.amount, over: line('超前收款')?.amount, glb: line('GLB')?.amount, loan: line('玉山借款')?.amount,
     expApproved: PAYABLES.filter(p => p.status === 'approved').reduce((s, p) => s + (Number(p.amount) || 0), 0),
     expPending: PAYABLES.filter(p => p.status === 'pending').reduce((s, p) => s + (Number(p.amount) || 0), 0),
-    expBilled: RECEIVABLES.filter(x => !(x.collectAmt > 0 || x.collectDate) && Number(x.invoiceAmt || 0) > 0).reduce((s, x) => s + receivableExpectedAmount(x), 0),
+    expBilled: RECEIVABLES.filter(x => !(x.collectAmt > 0 || x.collectDate) && Number(x.invoiceAmt || 0) > 0 && x.invoiceDate).reduce((s, x) => s + receivableExpectedAmount(x), 0),
     snaps: CASH_SNAPSHOTS.length, toast: window.__toasts[window.__toasts.length - 1] };
 });
 check('確認結算：建立一期並提示', r1.snaps === 1 && r1.toast === '已完成 2026-10-01 結算 ✓', r1);
@@ -126,16 +126,17 @@ const safetyExp = await page.evaluate(() => {
 });
 check('安全水位＝3 個月×（最近 3 個完整月份公司開銷月均＋老闆每月 20 萬）', r1.r.months === 3 && r1.r.ownerDraw === 200000 && JSON.stringify(r1.r.overheadMonths) === JSON.stringify(safetyExp.months) && r1.r.safety === safetyExp.value, { r: r1.r, safetyExp });
 
-// 未結算個案：保守法整案排除（已收＋已開票未收−已記成本），公司先墊的不加回
+// 未結算個案：保守＝照目前數字（不算預估）。甲案列入、分潤和營所稅照淨利潤儀表規則；乙案公司先墊 40 萬（淨收款是負的）
+// 整案排除、不加回，也不讓它的虧損少算別人的分潤。還沒填任何預估時，保守和含預估利潤應該一樣。
 const safe = await page.evaluate(({ A, B, C }) => {
   const r = cashCompute();
-  const line = r.lines.find(l => l.label.startsWith('未結算個案淨收款'));
-  const open = cashOpenCases().map(c => [c.code, cashCaseActuals(c).held]);
-  return { a: cashCaseActuals(CASES.find(c => c.code === A)), b: cashCaseActuals(CASES.find(c => c.code === B)), line, exp: Math.round(open.filter(x => x[1] > 0.5).reduce((t, x) => t + x[1], 0)), codes: open.map(x => x[0]),
-    noOld: !r.lines.some(l => /超前收款|未結算預估分潤/.test(l.label)), tax: r.lines.find(l => l.label === '預留營所稅') };
+  const hold = r.lines.find(l => l.label.startsWith('排除個案淨收款'));
+  return { a: cashCaseActuals(CASES.find(c => c.code === A)), b: cashCaseActuals(CASES.find(c => c.code === B)), hold, codes: cashOpenCases().map(c => c.code),
+    excluded: r.safeExcluded.map(c => c.code), oldLine: r.lines.some(l => l.label.startsWith('未結算個案淨收款')), shares: r.lines.filter(l => l.group === '未領分潤').map(l => l.label),
+    noOld: !r.lines.some(l => /超前收款|未結算預估分潤/.test(l.label)), tax: r.lines.find(l => l.label === '預留營所稅'), own: r.own, estOwn: r.estimate.own, noEst: CASH_ESTIMATES.length };
 }, { A, B, C });
-check('保守：甲案已收 150 萬、已付 42 萬 → 排除 108 萬；乙案公司先墊 40 萬只提醒不加回', safe.a.collected === 1500000 && safe.a.recordedCost === 420000 && safe.a.held === 1080000 && safe.b.held === -400000 && safe.line.amount === safe.exp && safe.line.detail.includes('QA資金甲 $1,080,000') && safe.line.detail.includes('公司先墊（未加回）') && safe.line.detail.includes('QA資金乙 $400,000') && [A, B, C].every(c => safe.codes.includes(c)), safe);
-check('保守：不再有超前收款、未結算預估分潤；營所稅只留已結算未繳', safe.noOld && safe.tax.detail.includes('未結算個案已整案排除'), safe.tax);
+check('保守照目前數字：甲案已收 150 萬、已付 42 萬列入；乙案公司先墊 40 萬整案排除、不加回', safe.a.collected === 1500000 && safe.a.recordedCost === 420000 && safe.a.held === 1080000 && safe.b.held === -400000 && !safe.excluded.includes(A) && safe.excluded.includes(B) && !!safe.hold && safe.hold.detail.includes('公司先墊（未加回）') && safe.hold.detail.includes('QA資金乙 $400,000') && !safe.oldLine && [A, B, C].every(c => safe.codes.includes(c)), safe);
+check('保守：彭、連列「應分未領」，營所稅含列入個案（照目前數字）；還沒填預估時跟含預估利潤一樣', safe.noOld && safe.shares.every(l => l.endsWith('應分未領')) && safe.tax.detail.includes('列入的個案（照目前數字）') && safe.noEst === 0 && safe.own === safe.estOwn, { tax: safe.tax, own: safe.own, estOwn: safe.estOwn, shares: safe.shares });
 
 // 預估：財務填「還可收／還要付」。先把甲案以外的未結算個案都取消「列入」（沒取消的會照目前數字估），
 // 這樣下面「只有部分列入」的檢查只看甲案。
@@ -178,8 +179,11 @@ const full = await page.evaluate(A => {
   const added = cashOpenCases().filter(c => !cashEstimateRow(c.code)).map(c => { const a = cashCaseActuals(c); const row = { id: cashEstNextId++, caseCode: c.code, finalRevenue: a.collected + a.billedOpen, finalCost: a.recordedCost, date: cashToday() }; CASH_ESTIMATES.push(row); return row; });
   const r = cashCompute();
   const res = { complete: r.complete, lines: r.estimate.lines.filter(l => l.group === '未領分潤').map(l => [l.label, l.amount]), exp: r.run.rows.filter(p => p.person !== 'shower' && (Math.abs(p.net) > 0.5 || p.unpaid > 0.5)).map(p => [`${p.name} 預估分潤`, Math.round(Math.max(0, p.unpaid))]), myShare: r.myShare, expMy: r.run.rows.find(p => p.person === 'shower').net + r.run.companyRetained, noEst: r.estimate.lines.some(l => l.label.startsWith('未填預估')) };
-  added.forEach(row => CASH_ESTIMATES.splice(CASH_ESTIMATES.indexOf(row), 1));
+  // 拿掉淨收款不是負數的個案那幾筆（它們沒填就照目前數字）；公司先墊的個案留著（沒填預估會整案排除）
+  const asIsRows = added.filter(row => { const c = CASES.find(x => x.code === row.caseCode); return cashCaseActuals(c).held >= -0.5; });
+  asIsRows.forEach(row => CASH_ESTIMATES.splice(CASH_ESTIMATES.indexOf(row), 1));
   const asIsSame = (() => { const r2 = cashCompute(); return r2.complete && Math.round(r2.estimate.own) === Math.round(r.estimate.own); })();
+  added.filter(row => !asIsRows.includes(row)).forEach(row => CASH_ESTIMATES.splice(CASH_ESTIMATES.indexOf(row), 1));
   CASH_SETTINGS = { ...CASH_SETTINGS, estimateExclude: savedExclude };
   res.asIsSame = asIsSame;
   return res;
