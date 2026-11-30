@@ -690,3 +690,7 @@ Update this section after every completed slice with the commit, entry files, va
   - Removed the automatic 「公司先墊未收回」 exclusion: only cases with 列入 unticked are excluded; every other case uses the saved estimate or, if none, current numbers.
   - Partner shares are no longer floored at 0: a partner whose paid salary＋分潤款 exceed the computed share shows a negative line 「X 預估分潤（已領超過）」 (detail 「已多領 …（之後的分潤先扣）」), which reduces 不是自己的錢. Same in 保守 (「應分未領（已領超過）」).
   - Checks: cash 48/48 (乙案 now included; partner lines may be negative), cash-estimate-exclude 14/14 (+ overdrawn line), shareholder-funds 38/38, profit 20/20, profitshare 28/28, seed-and-vat 5/5, mobile 207/207; verifier PASS.
+- 資金試算改成單一算法 (the user on 2026-11-30: 「最簡單的邏輯，就是銀行餘額 減掉還沒付的 加上還沒收的；連星羽的部分如果你就算總金額的正負就好，不用對應個案」): branch `claude/cash-single-view` from `main@904a2d9`. General change (資金試算 only).
+  - 保守／含預估利潤 toggle removed; `cashCompute` returns one result (top-level and `estimate` are the same numbers, separate line arrays so the 股東往來 hook doesn't insert twice). Titles: 「銀行餘額＋還沒收的（＋）」「還沒付的（－）」; KPI 自有資金 sub 「銀行餘額 − 還沒付的 ＋ 還沒收的」; history column renamed 「舊版含預估」 (snapshots before this are the old definition).
+  - 彭／連: one total per person = 應分 − 已領薪資 − all unsettled paid 分潤款 (`psUnsettledProfitPayables(person, null)`, not limited to selected cases) − 結案後抵扣; line 「X 分潤還沒付」 or negative 「X 分潤已領超過」, detail shows the subtraction.
+  - Checks: cash 48/48, cash-estimate-exclude 14/14, shareholder-funds 38/38, profit 20/20, profitshare 28/28, seed-and-vat 5/5, mobile 207/207; verifier PASS.
