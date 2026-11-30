@@ -1793,6 +1793,19 @@ function ensureCodexSeedData() {
   const clone = v => JSON.parse(JSON.stringify(v));
   const maxId = arr => Math.max(0, ...arr.map(x => Number(x.id) || 0));
   const near = (a, b) => Math.abs(Number(a) - Number(b)) < 0.000001;
+  // 種子只補「還沒有值」的欄位（undefined／null／空字串），不蓋掉已經有的資料。
+  // 以前每次開頁都用種子強制覆蓋（狀態、合約金額、分潤方式、稅額、應收、分潤款…），沒登入雲端或雲端資料還沒載入時，
+  // 畫面上就是舊值；這時存檔還會把舊值寫回去（例：2026-11-25 刪掉的 UNI／上洋高雄／安庭固定稅額又出現）。
+  // 整案固定數字（稅額、收入、成本、毛利、開銷、營所稅）只在第一次匯入時設定；被刪掉代表改回即時計算，不再補回。
+  const neverRefill = new Set(['taxCostOverride', 'revenueOverride', 'vendorCostOverride', 'grossOverride', 'fixedOverheadShare', 'taxReserveOverride']);
+  const fillMissing = (row, values) => {
+    if (!row || !values) return row;
+    Object.entries(values).forEach(([k, v]) => {
+      if (k === 'id' || v === undefined || neverRefill.has(k)) return;
+      if (row[k] === undefined || row[k] === null || row[k] === '') row[k] = clone(v);
+    });
+    return row;
+  };
   const addByKey = (arr, rows, keyFn) => {
     const existing = new Set(arr.map(keyFn));
     // 同一個 id、同一個個案的原始列還在（只是被改過日期、金額或入帳資料），就不要再補一筆種子：
@@ -1848,7 +1861,7 @@ function ensureCodexSeedData() {
     const vol = CASES.find(c => c.code === 'YT-VOL-2025-001');
     if (vol && vol.profitSplit === undefined) vol.profitSplit = '三人';
     const jiayi = CASES.find(c => c.code === 'YT-UPY-2025-001');
-    if (jiayi) Object.assign(jiayi, {
+    if (jiayi) fillMissing(jiayi, {
       status:'結案', psSettled:true, closedDate:'2025-09-30', collected:9921486,
       profitSplit:'自訂', splitRatio:{shower:0.55,peng:0.25,lien:0.20},
       revenueOverride:9951486, vendorCostOverride:6135110, taxCostOverride:236942,
@@ -1858,9 +1871,9 @@ function ensureCodexSeedData() {
   }
   CODEX_SEED_CASES.forEach(seed => {
     const row = CASES.find(c => c.code === seed.code);
-    if (row) Object.assign(row, { retentionAmt: seed.retentionAmt, retentionDue: seed.retentionDue });
+    if (row) fillMissing(row, { retentionAmt: seed.retentionAmt, retentionDue: seed.retentionDue });
     if (row && row.profitSplit === undefined && seed.profitSplit) row.profitSplit = seed.profitSplit;
-    if (row && ['YT-SUZ-2025-001','YT-SUZ-2025-002','YT-KYG-2025-001','YT-WWF-2025-001','YT-ZHG-2025-001','YT-LIN-2026-001','YT-ATG-2026-001','YT-UNI-2026-001','YT-UPY-2026-001'].includes(seed.code)) Object.assign(row, {
+    if (row && ['YT-SUZ-2025-001','YT-SUZ-2025-002','YT-KYG-2025-001','YT-WWF-2025-001','YT-ZHG-2025-001','YT-LIN-2026-001','YT-ATG-2026-001','YT-UNI-2026-001','YT-UPY-2026-001'].includes(seed.code)) fillMissing(row, {
       name:seed.name, client:seed.client, clientName:seed.clientName, status:seed.status,
       amount:seed.amount, collected:seed.collected, person:seed.person, closedDate:seed.closedDate,
       profitSplit:seed.profitSplit, taxCostOverride:seed.taxCostOverride, caseType:seed.caseType,
@@ -1891,11 +1904,11 @@ function ensureCodexSeedData() {
   addByKey(RECEIVABLES, CODEX_SEED_HULIN_RECEIVABLES, r => r.sourceKey || [r.case,r.item,r.collectAmt].join('|'));
   CODEX_SEED_RECEIVABLES.forEach(seed => {
     const row = RECEIVABLES.find(r => r.case === seed.case && r.item === seed.item && r.invoiceAmt === seed.invoiceAmt);
-    if (row && row.status !== 'collected') Object.assign(row, clone(seed), { id: row.id });
+    if (row && row.status !== 'collected') fillMissing(row, seed);
   });
   CODEX_SEED_HULIN_RECEIVABLES.forEach(seed => {
     const row = RECEIVABLES.find(r => r.sourceKey === seed.sourceKey || (r.case === seed.case && r.item === seed.item));
-    if (row) Object.assign(row, clone(seed), { id: row.id });
+    if (row) fillMissing(row, seed);
   });
   addByKey(PAYABLES, CODEX_SEED_PAYABLES, r => [r.case,r.vendor,r.summary,r.amount,r.wantDate].join('|'));
   addByKey(PAYABLES, CODEX_SEED_ZHANG_PAYABLES, r => r.sourceKey);
@@ -1918,11 +1931,11 @@ function ensureCodexSeedData() {
   syncSeededPayablesPreserveManualRows([...CODEX_SEED_YUCHENG_PAYABLES, ...CODEX_SEED_HULIN_PAYABLES]);
   CODEX_SEED_PROFIT_PAYABLES.forEach(seed => {
     const row = PAYABLES.find(r => r.sourceKey === seed.sourceKey);
-    if (row) Object.assign(row, clone(seed), { id: row.id });
+    if (row) fillMissing(row, seed);
   });
   CODEX_SEED_UPY_JIAYI_PROFIT_PAYABLES.forEach(seed => {
     const row = PAYABLES.find(r => r.sourceKey === seed.sourceKey);
-    if (row) Object.assign(row, clone(seed), { id:seed.id });
+    if (row) fillMissing(row, seed);
   });
   addByKey(PROFIT_SETTLEMENTS, [CODEX_SEED_UPY_JIAYI_SETTLEMENT], r => r.id);
   PAYABLES.filter(r => r.sourceKey && !r.id).forEach(r => { r.id = maxId(PAYABLES) + 1; });
@@ -1985,7 +1998,7 @@ function ensureCodexSeedData() {
     .filter(seed => seed.month === '2026-05' && ['nc','sun'].includes(seed.person))
     .forEach(seed => {
       const row = PAYROLL.find(r => r.person === seed.person && r.month === seed.month);
-      if (row) Object.assign(row, clone(seed), { id: row.id });
+      if (row) fillMissing(row, seed);
     });
 
   PAYROLL.forEach(r => {

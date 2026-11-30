@@ -44,6 +44,21 @@ await page.evaluate(() => ensureCodexSeedData());
 const c2 = await counts();
 check('直接再跑種子補齊：改過的原始列還在，就不再加一筆（以前會加回 #2839、#3721 這種重複帳）', JSON.stringify(c2.jiayi) === '[12]' && JSON.stringify(c2.ying) === '["21:2025-12-30"]' && c2.rvAll === c0.rvAll && c2.pyAll === c0.pyAll, { c0, c2 });
 
+// 種子不再強制蓋掉已經改過的個案、應收：刪掉的固定稅額、改過的合約金額／狀態、填好的保固款發票日期都要留著
+const kept = await page.evaluate(() => {
+  const uni = CASES.find(c => c.code === 'YT-UNI-2026-001');
+  const jia = CASES.find(c => c.code === 'YT-UPY-2025-001');
+  const rv11 = RECEIVABLES.find(r => r.id === 11);
+  if (!uni || !rv11) return { missing: true };
+  delete uni.taxCostOverride; uni.amount = 3100000; uni.status = '完工'; uni.profitSplit = '三人';
+  jia.retentionDue = '2027-01-31';
+  rv11.invoiceDate = '2026-11-28'; rv11.invoiceNo = 'QA00000001';
+  delete uni.reconciliationNote;
+  ensureCodexSeedData();
+  return { tax: uni.taxCostOverride, amount: uni.amount, status: uni.status, note: !!uni.reconciliationNote, due: jia.retentionDue, inv: [rv11.invoiceDate, rv11.invoiceNo, rv11.invoiceAmt] };
+});
+check('再跑種子：UNI 刪掉的固定稅額不會回來、改過的合約金額和狀態保留；空白欄位（備註）才補；保固款填好的發票日期、號碼和嘉義保固到期日保留', !kept.missing && kept.tax === undefined && kept.amount === 3100000 && kept.status === '完工' && kept.note === true && kept.due === '2027-01-31' && JSON.stringify(kept.inv) === JSON.stringify(['2026-11-28', 'QA00000001', 564000]), kept);
+
 // 營業稅
 const vat = await page.evaluate(() => {
   RECEIVABLES.push({ id: rvNextId++, case: 'YT-QA-2026-070', item: 'QA九月', invoiceAmt: 1050000, invoiceDate: '2026-09-05', receivableAmt: 1050000, status: 'pending' });
