@@ -98,7 +98,7 @@ check('編輯後送出：多一張變 4 張，原本的請款單連結和發票�
 
 // ── 應付帳款「設定附件連結」 ──
 await nav(page, 'payable');
-const pid = await page.evaluate(() => { const id = pyNextId++; PAYABLES.push({ id, case: '', caseName: '', vendor: '宏冠測試', summary: '玻璃', amount: 1000, wantDate: '2026-12-01', status: 'approved', person: '李鎮宇', invoice: '有', receipt: '有', invoiceLink: '', receiptLink: '', bank: '', transferDate: '', doneDate: '' }); renderPayable(); return id; });
+const pid = await page.evaluate(() => { const id = pyNextId++; PAYABLES.push({ id, case: '', caseName: '', vendor: '宏冠測試', summary: '玻璃', amount: 1000, wantDate: '2026-11-30', status: 'approved', person: '李鎮宇', invoice: '有', receipt: '有', invoiceLink: '', receiptLink: '', bank: '', transferDate: '', doneDate: '' }); renderPayable(); return id; });
 await page.evaluate(id => openLinks(id), pid);
 const L = '#modal-links .rc-drop';
 check('設定附件連結：有「單據」區塊（還沒有單據）和拖拉框', await page.evaluate(L => document.getElementById('link-atts').innerText.includes('還沒有單據') && !!document.querySelector(L), L));

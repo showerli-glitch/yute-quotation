@@ -101,15 +101,22 @@ function renderPayable() {
     if (!searchTextMatches(searchable, kw)) return false;
     return true;
   });
-  const rows = sortOpsRows(baseRows, sortMode, payableDate, p => p.vendor, p => p.amount);
+  const allRows = sortOpsRows(baseRows, sortMode, payableDate, p => p.vendor, p => p.amount);
+  // 下個月（含）以後的帳（期票、ACH、股東往來的分期）預設收起來，列表只留一行合計，點了才展開。
+  const futureFrom = pyFutureStart();
+  const isFuture = p => payableDate(p) >= futureFrom;
+  const futureRows = allRows.filter(isFuture);
+  const rows = pyFutureCollapsed ? allRows.filter(p => !isFuture(p)) : allRows;
+  const foldRow = futureRows.length ? pyFutureFoldRow(futureRows, payableDate, futureFrom) : '';
+  const foldAtEnd = sortMode === 'date-asc';
   const statusLabel = {pending:'待審核', approved:'待付款', paid:'已付款'};
   const statusClass = {pending:'tag-pending', approved:'tag-active', paid:'tag-done'};
   const tbody = document.getElementById('py-tbody');
   if (!tbody) return;
   if (rows.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="17" style="text-align:center;padding:32px;color:var(--text3)">無資料</td></tr>`;
+    tbody.innerHTML = (foldAtEnd ? '' : foldRow) + (foldRow && pyFutureCollapsed ? '' : `<tr><td colspan="17" style="text-align:center;padding:32px;color:var(--text3)">無資料</td></tr>`) + (foldAtEnd ? foldRow : '');
   } else {
-    tbody.innerHTML = rows.map((p,i) => `
+    tbody.innerHTML = (foldAtEnd ? '' : foldRow) + rows.map((p,i) => `
       <tr style="border-bottom:1px solid var(--border)" onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background=''">
         <td style="padding:10px 14px;color:var(--text3);font-size:11px">${String(i+1).padStart(3,'0')}</td>
         <td style="padding:10px 6px 10px 14px;white-space:nowrap">
@@ -152,7 +159,7 @@ function renderPayable() {
             ${manage ? (p.systemLocked ? `<button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openEditPayableModal(${p.id})">編輯付款資訊</button><span style="font-size:10px;color:var(--text3)">結算鎖定</span>` : `<select class="filter-select compact-action-select" aria-label="應付單操作" onchange="payableDocumentAction(this,${p.id})"><option value="">選項⋯</option><option value="clone">複製單據</option><option value="edit">編輯單據</option><option value="delete">刪除單據</option></select>`) : (p.status!=='paid' ? '<span style="font-size:11px;color:var(--text3)">唯讀</span>' : '')}
           </div>
         </td>
-      </tr>`).join('');
+      </tr>`).join('') + (foldAtEnd ? foldRow : '');
   }
   updatePayableStats(statsRows, yearRows);
 }
@@ -1346,3 +1353,26 @@ function apSubmitInstallments(originalSubmit, st) {
     return apSubmitInstallments(() => originalSubmit.apply(this, arguments), st);
   };
 })();
+
+// 應付列表：下個月（含）以後的帳預設收折。
+let pyFutureCollapsed = true;
+function pyFutureStart(today = localDateKey()) {
+  const [y, m] = today.split('-').map(Number);
+  return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
+}
+function pyToggleFuture() {
+  pyFutureCollapsed = !pyFutureCollapsed;
+  renderPayable();
+}
+function pyFutureFoldRow(futureRows, dateOf, futureFrom) {
+  const dates = futureRows.map(dateOf).sort();
+  const total = futureRows.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+  const amount = canSeeFinancialTotals() ? `，共 $${total.toLocaleString('zh-TW')}` : '';
+  const range = dates[0] === dates[dates.length - 1] ? dates[0] : `${dates[0]} ～ ${dates[dates.length - 1]}`;
+  const label = pyFutureCollapsed
+    ? `▸ ${futureFrom.slice(0, 7)} 以後的帳 ${futureRows.length} 筆${amount}（${range}）已收折，點這裡展開`
+    : `▾ ${futureFrom.slice(0, 7)} 以後的帳 ${futureRows.length} 筆${amount}（${range}），點這裡收折`;
+  return `<tr id="py-future-fold" style="border-bottom:1px solid var(--border);background:var(--surface2);cursor:pointer" onclick="pyToggleFuture()">
+        <td colspan="17" style="padding:10px 14px;font-size:12px;color:var(--accent);font-weight:500">${label}</td>
+      </tr>`;
+}
