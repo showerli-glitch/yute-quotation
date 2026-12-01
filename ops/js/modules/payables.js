@@ -1056,14 +1056,36 @@ function pyIsReserved(p, today = localDateKey()) {
   return !!p && p.status === 'paid' && !!p.doneDate && String(p.doneDate) > today;
 }
 
-// 同一組期票：同個案、同受款人、同付款類型，摘要去掉「（期票 n/m）」後相同，有票期；依票期排序，不含自己。
-const PY_TICKET_TAG = /（期票 \d+\/\d+）$/;
+// 同一組期票（不含自己，依票期排序）。有批次編號（installmentGroup）的只看同一批。
+// 舊資料沒有批次編號：同個案、同受款人、同付款類型、摘要去掉「（期票 n/m）」後相同、張數 m 也相同，
+// 再從這張往後找 n+1、n+2…（票期要越來越晚、取最近的一張），往前找 n−1…1，串成一批；
+// 同名的另一批（例如兩批都叫「月租」、各 2 張）不會被串進來。
+const PY_TICKET_TAG = /（期票 (\d+)\/(\d+)）$/;
 function pyTicketSeries(p) {
-  if (!p || !p.ticket || !PY_TICKET_TAG.test(String(p.summary || ''))) return [];
+  const tagOf = x => String(x?.summary || '').match(PY_TICKET_TAG);
+  const mine = tagOf(p);
+  if (!p || !p.ticket || !mine) return [];
+  const byTicket = (a, b) => String(a.ticket).localeCompare(String(b.ticket)) || (a.id - b.id);
+  if (p.installmentGroup) return PAYABLES.filter(x => x !== p && x.installmentGroup === p.installmentGroup && x.ticket).sort(byTicket);
   const base = String(p.summary).replace(PY_TICKET_TAG, '');
-  return PAYABLES.filter(x => x !== p && x.ticket && String(x.case || '') === String(p.case || '') && x.vendor === p.vendor && x.paymentType === p.paymentType
-    && PY_TICKET_TAG.test(String(x.summary || '')) && String(x.summary).replace(PY_TICKET_TAG, '') === base)
-    .sort((a, b) => String(a.ticket).localeCompare(String(b.ticket)) || (a.id - b.id));
+  const count = Number(mine[2]);
+  const pool = PAYABLES.filter(x => x !== p && !x.installmentGroup && x.ticket && String(x.case || '') === String(p.case || '') && x.vendor === p.vendor && x.paymentType === p.paymentType
+    && tagOf(x) && Number(tagOf(x)[2]) === count && String(x.summary).replace(PY_TICKET_TAG, '') === base);
+  const no = x => Number(tagOf(x)[1]);
+  const picked = [];
+  let cur = p;
+  for (let k = Number(mine[1]) + 1; k <= count; k++) {
+    const next = pool.filter(x => no(x) === k && String(x.ticket) > String(cur.ticket) && !picked.includes(x)).sort(byTicket)[0];
+    if (!next) break;
+    picked.push(next); cur = next;
+  }
+  cur = p;
+  for (let k = Number(mine[1]) - 1; k >= 1; k--) {
+    const prev = pool.filter(x => no(x) === k && String(x.ticket) < String(cur.ticket) && !picked.includes(x)).sort(byTicket).pop();
+    if (!prev) break;
+    picked.push(prev); cur = prev;
+  }
+  return picked.sort(byTicket);
 }
 
 
@@ -1319,6 +1341,8 @@ function apSubmitInstallments(originalSubmit, st) {
     if (summaryEl) summaryEl.value = baseSummary;
     return;
   }
+  // 同一批開的期票記同一個批次編號，按「標記已付款」整組預約時只抓這一批（同名、同廠商的另一批不會被一起標）。
+  firstRow.installmentGroup = `ig-${firstRow.id}-${Date.now().toString(36)}`;
   const skip = new Set(['id', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'sourceKey', 'attachments', 'invoiceLink']);
   plan.slice(1).forEach(x => {
     const row = {};

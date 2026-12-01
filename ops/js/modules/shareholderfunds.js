@@ -80,7 +80,7 @@ function sfLedger(code) {
     kind: a.reason === 'case_close' ? 'case' : 'adjust', date: a.date || '', amount: Math.round(Number(a.amount) || 0), done: true, row: a,
   }));
   PAYABLES.filter(p => p.case === code && ['paid', 'approved', 'pending'].includes(p.status)).forEach(p => entries.push({
-    kind: 'out', date: p.ticket || p.doneDate || p.transferDate || p.wantDate || '', amount: -Math.round(Number(p.amount) || 0), done: p.status === 'paid', row: p,
+    kind: 'out', date: p.ticket || p.doneDate || p.transferDate || p.wantDate || '', amount: -Math.round(Number(p.amount) || 0), done: p.status === 'paid' && !sfIsReserved(p), row: p,
   }));
   const order = { transfer: 0, receive: 1, adjust: 2, case: 2, out: 3 };
   entries.sort((a, b) => String(a.date || '9999').localeCompare(String(b.date || '9999')) || order[a.kind] - order[b.kind] || (Number(a.row.id) || 0) - (Number(b.row.id) || 0));
@@ -89,7 +89,7 @@ function sfLedger(code) {
   const sum = (list) => list.reduce((s, e) => s + e.amount, 0);
   const inflows = entries.filter(e => e.kind !== 'out');
   const outs = entries.filter(e => e.kind === 'out');
-  const checks = outs.filter(e => !e.done && e.row.status === 'approved' && e.row.ticket);
+  const checks = outs.filter(e => !e.done && e.row.status !== 'pending' && e.row.ticket);
   return {
     account, entries,
     inflowAll: sum(inflows), inflowDone: sum(inflows.filter(e => e.done)),
@@ -183,8 +183,14 @@ function sfTag(text, color, bg) {
   return `<span style="display:inline-block;font-size:10px;padding:1px 8px;border-radius:999px;color:${color};background:${bg};white-space:nowrap">${text}</span>`;
 }
 
+// 已付款但完成匯款日還沒到＝已跟銀行預約（期票、ACH），錢還沒從銀行出去。
+function sfIsReserved(p, today = localDateKey()) {
+  return !!p && p.status === 'paid' && !!p.doneDate && String(p.doneDate) > today;
+}
+
 function sfStatusTag(e) {
   if (e.kind === 'out') {
+    if (sfIsReserved(e.row)) return sfTag(`已預約 ${String(e.row.doneDate).slice(5)}`, 'var(--warning)', 'var(--warning-bg)');
     if (e.row.status === 'paid') return sfTag(e.row.ticket ? '已兌現' : '已付款', 'var(--success)', 'var(--success-bg)');
     if (e.row.status === 'pending') return sfTag('待審核', 'var(--text3)', 'var(--surface2)');
     return sfTag(e.row.ticket ? '待兌現' : '待付款', 'var(--warning)', 'var(--warning-bg)');
@@ -206,7 +212,7 @@ function sfListHtml() {
   const active = rows.filter(x => x.c.status !== '結案');
   const held = active.filter(x => x.l.balanceNow > 0.5).reduce((s, x) => s + x.l.balanceNow, 0);
   const owed = active.filter(x => x.l.balanceNow < -0.5).reduce((s, x) => s - x.l.balanceNow, 0);
-  const checks = active.flatMap(x => x.l.entries.filter(e => e.kind === 'out' && !e.done && e.row.status === 'approved' && e.row.ticket));
+  const checks = active.flatMap(x => x.l.entries.filter(e => e.kind === 'out' && !e.done && e.row.status !== 'pending' && e.row.ticket));
   checks.sort((a, b) => String(a.row.ticket).localeCompare(String(b.row.ticket)));
   const checkSum = checks.reduce((s, e) => s - e.amount, 0);
   const next = checks[0]?.row;

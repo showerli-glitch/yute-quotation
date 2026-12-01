@@ -240,20 +240,28 @@ function cashLeaseRemaining(item, today = cashToday()) {
   return Math.max(0, base - paid);
 }
 
-// 已付款、完成匯款日在該銀行帳戶餘額登錄日之後的應付（錢還在登錄的餘額裡）。付款帳戶對得到登錄的銀行帳戶就用那個帳戶的登錄日，
-// 對不到用最近一次登錄日；都沒登錄過用今天。轉入股東往來（沒有真的付出去）、歷史分潤佐證不算。
+// 已付款、完成匯款日在該銀行帳戶餘額登錄日之後的應付（錢還在登錄的餘額裡）。付款帳戶對得到登錄的銀行帳戶就用那個帳戶的登錄日；
+// 沒填或對不到（matched: false）用最早的登錄日：保守起見照樣扣，不會因為另一家銀行更新了餘額就提早消失。
+// 都沒登錄過用今天。轉入股東往來（沒有真的付出去）、歷史分潤佐證不算。
 function cashReservedPayables(items = CASH_ITEMS, today = cashToday()) {
   const accounts = items.filter(i => i.kind === 'account' && i.include !== false && i.asOfDate);
-  const latest = accounts.reduce((m, i) => (i.asOfDate > m ? i.asOfDate : m), '') || today;
-  const bankDate = p => {
+  const earliest = accounts.reduce((m, i) => (!m || i.asOfDate < m ? i.asOfDate : m), '') || today;
+  const match = p => {
     const b = String(p.bank || '').trim();
-    const hit = b && accounts.find(i => b.includes(i.name) || String(i.name).includes(b));
-    return hit ? hit.asOfDate : latest;
+    return (b && accounts.find(i => b.includes(i.name) || String(i.name).includes(b))) || null;
   };
   return PAYABLES.filter(p => p.status === 'paid' && p.doneDate && !p.transferToLoanCase && p.paymentType !== 'historical_profit_evidence' && !String(p.id).startsWith('cash-est'))
-    .map(p => ({ p, bankDate: bankDate(p) }))
+    .map(p => { const hit = match(p); return { p, bankDate: hit ? hit.asOfDate : earliest, matched: !!hit }; })
     .filter(x => String(x.p.doneDate) > x.bankDate)
     .sort((a, b) => String(a.p.doneDate).localeCompare(String(b.p.doneDate)) || (a.p.id - b.p.id));
+}
+
+// 應收的到期日（只有保固款有）：這筆自己填的保固到期日，沒填再看個案的保固到期日。
+function cashReceivableDue(r) {
+  if (!r) return '';
+  if (r.retentionDue) return String(r.retentionDue);
+  const isRetention = r.receivableType === 'retention' || /保固|保留款/.test(r.item || '');
+  return isRetention ? String(CASES.find(c => c.code === r.case)?.retentionDue || '') : '';
 }
 
 // ── 今日可動用（90 天內）：每一行除了金額，另外記 90 天內會收（in90）／要付（due90）多少 ──
@@ -506,9 +514,10 @@ function cashCompute() {
     add('asset', '銀行帳戶', i.name, cashItemValue(i), i.asOfDate ? `登錄日 ${i.asOfDate}` : '尚未登錄', 'manual', { in90: cashItemValue(i) });
   });
   const billed = RECEIVABLES.filter(r => cashIsBilledOpen(r));
+  const billedLate = r => { const due = cashReceivableDue(r); return due && due > end90 ? due : ''; };
   add('asset', '已開發票未收', `已開發票未收款（${billed.length} 筆）`, billed.reduce((s, r) => s + receivableExpectedAmount(r), 0),
-    billed.map(r => `${r.caseName || r.case || ''} ${r.item || ''} ${cashMoney(receivableExpectedAmount(r))}`).join('；'), 'auto',
-    { in90: billed.reduce((s, r) => s + receivableExpectedAmount(r), 0) });
+    billed.map(r => `${r.caseName || r.case || ''} ${r.item || ''} ${cashMoney(receivableExpectedAmount(r))}${billedLate(r) ? `（${billedLate(r)} 到期，90 天後才收）` : ''}`).join('；'), 'auto',
+    { in90: billed.filter(r => !billedLate(r)).reduce((s, r) => s + receivableExpectedAmount(r), 0) });
   // 填了發票金額、但沒有發票日期的（例如保固款先記好金額、到期才開票）：還沒開票，不算。只列出來提醒。
   const unbilled = RECEIVABLES.filter(r => !receivableIsCollected(r) && Number(r.invoiceAmt || 0) > 0 && !r.invoiceDate);
   if (unbilled.length) add('asset', '已開發票未收', `未開票（未計入，${unbilled.length} 筆）`, 0,
@@ -548,7 +557,7 @@ function cashCompute() {
   // 銀行餘額登錄日過了完成日，這筆就已經反映在餘額裡，自動不再扣（不用每期回來按已付款）。
   const reserved = cashReservedPayables(items).filter(x => !ownProfit(x.p));
   if (reserved.length) {
-    const shown = reserved.slice(0, 6).map(x => `${x.p.doneDate} ${x.p.vendor || ''} ${cashMoney(x.p.amount)}`);
+    const shown = reserved.slice(0, 6).map(x => `${x.p.doneDate} ${x.p.vendor || ''} ${cashMoney(x.p.amount)}${x.matched ? '' : '（扣款帳戶待確認）'}`);
     add('liability', '應付', `已預約、還沒從銀行扣款（${reserved.length} 筆）`, reserved.reduce((s, x) => s + (Number(x.p.amount) || 0), 0),
       shown.join('；') + (reserved.length > 6 ? `；…最後一筆 ${reserved[reserved.length - 1].p.doneDate}` : '') + '。已標已付款，但完成匯款日在銀行餘額登錄日之後，錢還在帳上；登錄的餘額日期過了完成日就不再扣', 'auto',
       { due90: reserved.filter(x => String(x.p.doneDate) <= end90).reduce((s, x) => s + (Number(x.p.amount) || 0), 0) });
@@ -621,7 +630,9 @@ function cashCompute() {
       return { person: r.person, name: r.name, owed, net, bonus,
         detail: `應分 ${cashMoney(net)} − 已領薪資 ${cashMoney(r.salary)} − 已領分潤款 ${cashMoney(bonus)}${adjustment ? ` − 結案後抵扣 ${cashMoney(adjustment)}` : ''} ＝ ${owed < -0.5 ? `已領超過 ${cashMoney(-owed)}（之後的分潤先扣）` : `還沒付 ${cashMoney(owed)}`}` };
     }).filter(r => Math.abs(r.net) > 0.5 || Math.abs(r.owed) > 0.5);
-    people.forEach(r => lines.push(mk('liability', '未領分潤', `${r.name} 分潤${r.owed < -0.5 ? '已領超過' : '還沒付'}`, r.owed, r.detail, 'auto')));
+    // 已領超過（負數）照實列出，但 90 天內不會有錢收回來（只從之後的分潤扣），今日可動用不加。
+    people.forEach(r => lines.push(mk('liability', '未領分潤', `${r.name} 分潤${r.owed < -0.5 ? '已領超過' : '還沒付'}`, r.owed, r.detail, 'auto',
+      r.owed < 0 ? { due90: 0 } : {})));
     const taxDue90 = income.rows.filter(t => `${Number(t.year) + 1}-05-31` <= end90).reduce((s2, t) => s2 + t.owed, 0);
     lines.push(mk('liability', '稅金', '預留營所稅', income.formal,
       income.rows.map(t => `${t.year} 年發票（含稅）${cashMoney(t.invoice)} × ${(t.rate * 100).toFixed(1).replace(/\.0$/, '')}% ＝ ${cashMoney(t.estimate)}，已繳 ${cashMoney(t.paid)}，還要繳 ${cashMoney(t.owed)}`).join('；')
