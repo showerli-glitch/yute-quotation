@@ -240,6 +240,22 @@ function cashLeaseRemaining(item, today = cashToday()) {
   return Math.max(0, base - paid);
 }
 
+// 已付款、完成匯款日在該銀行帳戶餘額登錄日之後的應付（錢還在登錄的餘額裡）。付款帳戶對得到登錄的銀行帳戶就用那個帳戶的登錄日，
+// 對不到用最近一次登錄日；都沒登錄過用今天。轉入股東往來（沒有真的付出去）、歷史分潤佐證不算。
+function cashReservedPayables(items = CASH_ITEMS, today = cashToday()) {
+  const accounts = items.filter(i => i.kind === 'account' && i.include !== false && i.asOfDate);
+  const latest = accounts.reduce((m, i) => (i.asOfDate > m ? i.asOfDate : m), '') || today;
+  const bankDate = p => {
+    const b = String(p.bank || '').trim();
+    const hit = b && accounts.find(i => b.includes(i.name) || String(i.name).includes(b));
+    return hit ? hit.asOfDate : latest;
+  };
+  return PAYABLES.filter(p => p.status === 'paid' && p.doneDate && !p.transferToLoanCase && p.paymentType !== 'historical_profit_evidence' && !String(p.id).startsWith('cash-est'))
+    .map(p => ({ p, bankDate: bankDate(p) }))
+    .filter(x => String(x.p.doneDate) > x.bankDate)
+    .sort((a, b) => String(a.p.doneDate).localeCompare(String(b.p.doneDate)) || (a.p.id - b.p.id));
+}
+
 // ── 今日可動用（90 天內）：每一行除了金額，另外記 90 天內會收（in90）／要付（due90）多少 ──
 const CASH_WINDOW_DAYS = 90;
 function cashWindowEnd(today = cashToday()) {
@@ -528,6 +544,15 @@ function cashCompute() {
   add('liability', '應付', `已核准未付（${approvedOut.length} 筆）`, approvedOut.reduce((s, p) => s + (Number(p.amount) || 0), 0),
     `含已結算未付的分潤結清款${ownApproved.length ? `；李鎮宇自己的分潤未領 ${cashMoney(ownApproved.reduce((s, p) => s + (Number(p.amount) || 0), 0))} 不扣（是自己的錢）` : ''}`, 'auto');
   add('liability', '應付', `待審核請款（${pendingOut.length} 筆）`, pendingOut.reduce((s, p) => s + (Number(p.amount) || 0), 0), '保守起見一併扣除', 'auto');
+  // 已付款、但完成匯款日在銀行餘額登錄日之後：已跟銀行預約（期票、ACH、10／20／30 號批次匯款），錢還在登錄的餘額裡，照樣扣。
+  // 銀行餘額登錄日過了完成日，這筆就已經反映在餘額裡，自動不再扣（不用每期回來按已付款）。
+  const reserved = cashReservedPayables(items).filter(x => !ownProfit(x.p));
+  if (reserved.length) {
+    const shown = reserved.slice(0, 6).map(x => `${x.p.doneDate} ${x.p.vendor || ''} ${cashMoney(x.p.amount)}`);
+    add('liability', '應付', `已預約、還沒從銀行扣款（${reserved.length} 筆）`, reserved.reduce((s, x) => s + (Number(x.p.amount) || 0), 0),
+      shown.join('；') + (reserved.length > 6 ? `；…最後一筆 ${reserved[reserved.length - 1].p.doneDate}` : '') + '。已標已付款，但完成匯款日在銀行餘額登錄日之後，錢還在帳上；登錄的餘額日期過了完成日就不再扣', 'auto',
+      { due90: reserved.filter(x => String(x.p.doneDate) <= end90).reduce((s, x) => s + (Number(x.p.amount) || 0), 0) });
+  }
   const wages = cashPayrollDue(today);
   add('liability', '應付', `還沒發的薪資（${wages.length} 筆）`, wages.reduce((s, w) => s + w.amount, 0),
     (wages.map(w => `${w.name} ${w.month} ${cashMoney(w.amount)}${w.estimated ? '（還沒建薪資單，照上個月預估）' : ''}`).join('；') || '沒有') + `。每月 5 號發上個月薪水；彭、連的薪資從分潤扣，不在這裡`, 'auto');

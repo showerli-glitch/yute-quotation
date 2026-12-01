@@ -136,7 +136,7 @@ function renderPayable() {
           ${Array.isArray(p.attachments) && p.attachments.length ? `<button class="btn btn-ghost btn-sm" style="font-size:10px;padding:1px 6px;margin-left:4px" onclick="receiptOpenAttachModal('PAYABLES',${p.id})" title="單據">單據（${p.attachments.length}）</button>` : ''}
         </td>
         <td class="person-col" style="padding:10px 14px;text-align:center;font-size:12px">${p.person}</td>
-        <td style="padding:10px 14px;text-align:center"><span class="tag ${statusClass[p.status]||'tag-pending'}">${statusLabel[p.status]||'未設定'}</span></td>
+        <td style="padding:10px 14px;text-align:center">${pyIsReserved(p) ? `<span class="tag tag-active" title="已跟銀行預約匯款／自動扣款，${p.doneDate} 才從銀行扣款；資金試算會扣到銀行餘額登錄日過了這天為止">已預約 ${p.doneDate.slice(5)}</span>` : `<span class="tag ${statusClass[p.status]||'tag-pending'}">${statusLabel[p.status]||'未設定'}</span>`}</td>
         <td class="col-bank" style="padding:10px 14px;text-align:center;font-size:12px">${pyBankShort(p.bank)}</td>
         <td class="col-bank" style="padding:6px 10px;max-width:100px">
           <input type="text" value="${p.note||''}" placeholder="${manage?'點此輸入備註…':''}" ${manage?'':'readonly'} title="${p.note||''}"
@@ -336,7 +336,8 @@ function markPaid(id) {
   }
   p.status = 'paid';
   p.transferDate = today;
-  p.doneDate = actualRentDate || pyScheduledPaymentDate(today);
+  // 支票／期票：錢在票期才從銀行出去，完成日＝票期（不是 10／20／30 號的匯款批次）。
+  p.doneDate = actualRentDate || p.ticket || pyScheduledPaymentDate(today);
   touchRowMeta(p);
   syncTaxLiabilityForPayable(p);
   pyRebuildRentOverhead();
@@ -348,8 +349,25 @@ function markPaid(id) {
   });
   renderPayable(); renderPayreq(); renderCases(); renderOverhead(); renderDashboard(); renderProfit();
   renderProfitShare();
+  // 同一組期票（開票時就把後面每期都跟銀行預約好）：問要不要一起標「已預約」，各張到票期才算扣款。
+  const series = pyTicketSeries(p).filter(x => x.status === 'approved');
+  let more = 0;
+  if (series.length && confirm(`同一組期票還有 ${series.length} 張待付款（${series[0].ticket} ～ ${series[series.length - 1].ticket}）。\n\n如果都已經跟銀行預約好轉帳或自動扣款，要一起標記為「已預約」嗎？\n各張到票期才算從銀行扣款，資金試算照票期扣。`)) {
+    series.forEach(x => {
+      const b = auditClone(x);
+      Object.assign(x, { status: 'paid', transferDate: today, doneDate: x.ticket });
+      touchRowMeta(x);
+      syncTaxLiabilityForPayable(x);
+      recordAuditLog('markPaid', 'payable', x.id, b, x, { riskLevel: 'high', targetLabel: `${x.vendor || '受款人未填'}／${x.summary || '付款項目未填'}（整組預約）`,
+        fields: ['status', 'transferDate', 'doneDate'] });
+    });
+    more = series.length;
+    pyRebuildRentOverhead();
+    normalizeProfitPayables();
+    renderPayable(); renderCases(); renderDashboard(); renderProfit(); renderProfitShare();
+  }
   saveData();
-  showToast(`已預約匯款：${p.transferDate}；預定完成：${p.doneDate} ✓`, 'success');
+  showToast(more ? `已預約 ${more + 1} 張：${p.doneDate} ～ ${series[series.length - 1].ticket}，各張到票期才算扣款 ✓` : `已預約匯款：${p.transferDate}；預定完成：${p.doneDate} ✓`, 'success');
 }
 
 function pyIsCompanyRentPayable(p) {
@@ -1026,6 +1044,21 @@ function submitAddPayable() {
 }
 
 // ── Post-split additions (not part of the verbatim move) ──
+// 已付款但完成匯款日還沒到＝已跟銀行預約、錢還在帳上。
+function pyIsReserved(p, today = localDateKey()) {
+  return !!p && p.status === 'paid' && !!p.doneDate && String(p.doneDate) > today;
+}
+
+// 同一組期票：同個案、同受款人、同付款類型，摘要去掉「（期票 n/m）」後相同，有票期；依票期排序，不含自己。
+const PY_TICKET_TAG = /（期票 \d+\/\d+）$/;
+function pyTicketSeries(p) {
+  if (!p || !p.ticket || !PY_TICKET_TAG.test(String(p.summary || ''))) return [];
+  const base = String(p.summary).replace(PY_TICKET_TAG, '');
+  return PAYABLES.filter(x => x !== p && x.ticket && String(x.case || '') === String(p.case || '') && x.vendor === p.vendor && x.paymentType === p.paymentType
+    && PY_TICKET_TAG.test(String(x.summary || '')) && String(x.summary).replace(PY_TICKET_TAG, '') === base)
+    .sort((a, b) => String(a.ticket).localeCompare(String(b.ticket)) || (a.id - b.id));
+}
+
 
 // 分潤預領／工程獎金／分潤結清款：受款人一律等於「分潤領款人」，由系統帶入且不可手改。
 // 廠商主檔裡的同名廠商（例如設計製圖）是另一種身分，不和分潤領款人連動。
@@ -1211,7 +1244,8 @@ function apInstallmentState() {
   const count = document.getElementById('ap-installment-count')?.value || '';
   const firstDate = document.getElementById('ap-add-ticket')?.value || '';
   const type = document.getElementById('ap-add-payment-type')?.value || 'vendor';
-  return { on, total, count, firstDate, type, plan: apInstallmentPlan(total, count, firstDate) };
+  const reserved = !!document.getElementById('ap-installment-reserved')?.checked;
+  return { on, total, count, firstDate, type, reserved, plan: apInstallmentPlan(total, count, firstDate) };
 }
 
 function apUpdateInstallmentPreview() {
@@ -1227,7 +1261,8 @@ function apUpdateInstallmentPreview() {
   const paid = p.filter(x => x.paid).length;
   const sameAmount = p[0].amount === p[p.length - 1].amount;
   el.textContent = `${p.length} 張，每張 ${money(p[0].amount)}${sameAmount ? '' : `（最後一張 ${money(p[p.length - 1].amount)}）`}，票期 ${p[0].ticket} ～ ${p[p.length - 1].ticket}。`
-    + (paid ? `票期已到的前 ${paid} 張標已付款，其餘 ${p.length - paid} 張為待付款，列入資金試算。` : '全部為待付款，列入資金試算。');
+    + (st.reserved ? `全部標「已預約」（已付款，完成匯款日＝票期）；票期還沒到的 ${p.length - paid} 張，資金試算照票期扣，到期不用再按已付款。`
+      : paid ? `票期已到的前 ${paid} 張標已付款，其餘 ${p.length - paid} 張為待付款，列入資金試算。` : '全部為待付款，列入資金試算。');
 }
 
 function apResetInstallmentFields(editRow) {
@@ -1237,6 +1272,8 @@ function apResetInstallmentFields(editRow) {
   if (on) on.checked = false;
   const count = document.getElementById('ap-installment-count');
   if (count) count.value = '12';
+  const reserved = document.getElementById('ap-installment-reserved');
+  if (reserved) reserved.checked = false;
   apUpdateInstallmentPreview();
 }
 
@@ -1256,8 +1293,9 @@ function apSubmitInstallments(originalSubmit, st) {
   setVal('ap-add-amount', String(first.amount));
   setVal('ap-add-ticket', first.ticket);
   setVal('ap-add-transfer-date', first.ticket);
-  setVal('ap-add-done-date', first.paid ? first.ticket : '');
-  setVal('ap-add-status', first.paid ? 'paid' : 'approved');
+  const isPaid = x => st.reserved || x.paid;
+  setVal('ap-add-done-date', isPaid(first) ? first.ticket : '');
+  setVal('ap-add-status', isPaid(first) ? 'paid' : 'approved');
   if (summaryEl) summaryEl.value = tag(first);
   const beforeIds = new Set(PAYABLES.map(r => r.id));
   // 第一張走原本流程，暫停它自己的存檔，等全部張數建好再一起存一次。
@@ -1279,7 +1317,7 @@ function apSubmitInstallments(originalSubmit, st) {
     const row = {};
     Object.keys(firstRow).forEach(k => { if (!skip.has(k)) row[k] = firstRow[k]; });
     Object.assign(row, { id: pyNextId++, amount: x.amount, summary: tag(x), ticket: x.ticket,
-      transferDate: x.ticket, doneDate: x.paid ? x.ticket : '', status: x.paid ? 'paid' : 'approved' });
+      transferDate: x.ticket, doneDate: isPaid(x) ? x.ticket : '', status: isPaid(x) ? 'paid' : 'approved' });
     touchRowMeta(row, true);
     PAYABLES.push(row);
     syncDerivedReceivableForPayable(row);
@@ -1288,7 +1326,7 @@ function apSubmitInstallments(originalSubmit, st) {
   pyRebuildRentOverhead();
   refreshAccountingLinkedViews(firstRow.case || '');
   saveData();
-  showToast(`已建立 ${plan.length} 張期票，共 $${st.total.toLocaleString('zh-TW')} ✓`, 'success');
+  showToast(`已建立 ${plan.length} 張期票，共 $${st.total.toLocaleString('zh-TW')}${st.reserved ? '，全部標已預約' : ''} ✓`, 'success');
 }
 
 (function apHookInstallments() {
