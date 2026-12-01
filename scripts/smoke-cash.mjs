@@ -166,7 +166,7 @@ const run = await page.evaluate(A => {
     same: RECEIVABLES.length === nR && PAYABLES.length === nP && !RECEIVABLES.some(x => String(x.id).startsWith('cash-est')) && !PAYABLES.some(x => String(x.id).startsWith('cash-est')),
     lines: r.estimate.lines.filter(l => l.group === '未領分潤').map(l => [l.label, l.amount]), myShare: r.myShare,
     out: r.estimate.lines.find(l => l.label.startsWith('預估還要付')), fin: r.estimate.lines.find(l => l.label.startsWith('預估還可收')), noEst: r.estimate.lines.find(l => l.label.startsWith('排除個案淨收款')),
-    tax: r.estimate.lines.find(l => l.label === '預留營所稅'), estTax: Math.abs(full.taxReserve), incomeOwed: cashIncomeTax().formal, summary: document.getElementById('cash-est-summary')?.innerText || '',
+    tax: r.estimate.lines.find(l => l.label === '預留營所稅'), estTax: Math.abs(full.taxReserve), incomeOwed: cashIncomeTax().formal,
     adv: Object.fromEntries(r.run.rows.map(p => [p.person, { salary: Number(p.salary) || 0, bonus: psUnsettledProfitPayables(p.person, null).reduce((t, x) => t + (Number(x.amount) || 0), 0), oa: Number(p.outstandingAdjustment) || 0 }])) };
 }, A);
 check('分潤用淨利潤儀表同一套算法：甲案毛利跟預估一致，算完把暫時的收付款拿掉、選取還原', close(run.gross, run.eGross) && run.same && run.sel === null, run);
@@ -203,7 +203,7 @@ await page.evaluate(() => cashOpenSettle());
 check('有個案預估打了沒存時不能結算', (await lastToast(page)) === '有 1 個個案預估還沒存，請先按該列的「存」');
 await page.evaluate(C => { delete cashDrafts[`estR:${C}`]; cashRender(); }, C);
 const modeText = await page.evaluate(() => ({ t: document.getElementById('cash-container').innerText, buttons: !!document.getElementById('cash-mode-est') || !!document.getElementById('cash-mode-safe') }));
-check('只剩一種算法：沒有保守／含預估切換，明細標題是「銀行餘額＋還沒收的」「還沒付的」，看得到預估還要付和彭連分潤', !modeText.buttons && modeText.t.includes('銀行餘額＋還沒收的（＋）') && modeText.t.includes('還沒付的（－）') && modeText.t.includes('預估還要付') && /分潤(還沒付|已領超過)/.test(modeText.t) && modeText.t.includes('銀行餘額 − 還沒付的 ＋ 還沒收的') && !modeText.t.includes('自有資金（保守）') && modeText.t.includes('照毛利比例分攤到列入的個案'), modeText.t.slice(0, 600));
+check('只剩一種算法：沒有保守／含預估切換，明細標題是「銀行餘額＋還沒收的」「還沒付的」，看得到預估還要付和彭連分潤；未結算個案表上方不再有說明數字', !modeText.buttons && modeText.t.includes('銀行餘額＋還沒收的（＋）') && modeText.t.includes('還沒付的（－）') && modeText.t.includes('預估還要付') && /分潤(還沒付|已領超過)/.test(modeText.t) && modeText.t.includes('銀行餘額 − 還沒付的 ＋ 還沒收的') && !modeText.t.includes('自有資金（保守）') && !modeText.t.includes('照毛利比例分攤到列入的個案'), modeText.t.slice(0, 600));
 // 成本控制表多一欄預估毛利（只有老闆／財務）
 await nav(page, 'profit');
 const cc = await page.evaluate(A => { const th = [...document.querySelectorAll('#pf-case-tbody')].length ? document.getElementById('pf-case-tbody').closest('table').querySelector('thead tr').lastElementChild.textContent : ''; const tr = [...document.querySelectorAll('#pf-case-tbody tr')].find(x => (x.getAttribute('onclick') || '').includes(A)); const head = document.getElementById('pf-case-tbody').closest('table').querySelectorAll('thead th').length; const cells = tr ? tr.children.length : 0; return { th, cell: tr ? tr.lastElementChild.textContent : '', head, cells }; }, A);

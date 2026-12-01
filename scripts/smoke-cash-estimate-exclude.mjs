@@ -37,7 +37,7 @@ const state = () => page.evaluate(({ D, E }) => {
   return { safeOwn: r.own, estOwn: r.estimate.own, complete: r.complete, excl: [...(CASH_SETTINGS.estimateExclude || [])], adv: r.advance.map(c => c.code), safeOut: r.safeExcluded.map(c => c.code), noEst: r.noEstimate.map(c => c.code),
     d: { asIs: x(D).e?.asIs, gross: x(D).e?.gross, excluded: x(D).excluded }, e: { asIs: x(E).e?.asIs, gross: x(E).e?.gross, excluded: x(E).excluded },
     rowD: row(D), rowE: row(E), btn: document.getElementById('cash-mode-est') ? 'has-mode-button' : '',
-    hold: r.estimate.lines.find(l => l.label.startsWith('排除個案淨收款')), summary: document.getElementById('cash-est-summary').innerText };
+    hold: r.estimate.lines.find(l => l.label.startsWith('排除個案淨收款')), summary: !!document.getElementById('cash-est-summary') };
 }, { D, E });
 
 const s0 = await state();
@@ -49,7 +49,7 @@ check('沒有取消任何「列入」：只有公司先墊未收回的個案自�
 await page.click(`#cash-container tr[data-cash-case="${E}"] .cash-est-include`);
 const s1 = await state();
 check('取消勾選新店新案：存進設定、整案排除，列變灰並標「不列入」', s1.excl.includes(E) && s1.e.excluded && s1.e.gross === undefined && !s1.rowE.checked && s1.rowE.text.includes('不列入') && s1.rowE.text.includes('排除') && !!s1.rowE.bg, { excl: s1.excl, e: s1.e, row: s1.rowE });
-check('多一行「排除個案淨收款」列出新店新案 $250,000；說明列出排除的個案', !!s1.hold && s1.hold.detail.includes('QA新店新案 $250,000') && s1.summary.includes('QA新店新案') && !s1.complete, { hold: s1.hold, btn: s1.btn });
+check('多一行「排除個案淨收款」列出新店新案 $250,000；未結算個案表上方不再有會跟表格對不上的說明數字', !!s1.hold && s1.hold.detail.includes('QA新店新案 $250,000') && !s1.summary && !s0.summary && !s1.complete, { hold: s1.hold, btn: s1.btn });
 check('排除名單只有取消勾選的新店新案', s1.safeOut.includes(E) && !s0.safeOut.includes(E), { before: s0.safeOut, after: s1.safeOut });
 check('排除的個案不分攤公司開銷：分潤試算只放列入的個案', await page.evaluate(E => { const r = cashCompute(); return !!r.run && !r.run.caseRows.some(x => x.code === E) && r.run.caseRows.length === r.open.filter(x => x.e).length; }, E));
 const own = await page.evaluate(() => {

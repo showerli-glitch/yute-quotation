@@ -1064,11 +1064,6 @@ function cashRender() {
       <td style="padding:6px 10px;white-space:nowrap"><button class="btn btn-primary btn-sm" onclick="cashSaveEstimate('${cashEsc(c.code)}')">存</button>${filled || saved ? `<button class="btn btn-ghost btn-sm" onclick="cashClearEstimate('${cashEsc(c.code)}')">清除</button>` : ''}</td>
     </tr>`;
   }).join('') || '<tr><td colspan="10" style="padding:12px;text-align:center;color:var(--text3);font-size:12px">沒有未結算個案</td></tr>';
-  const estSummary = r.run
-    ? `列入的 ${r.open.filter(x => x.e).length} 案（填了預估 ${r.open.filter(x => x.e && !x.e.asIs).length} 案、沒填照目前已收已付 ${r.asIs.length} 案）：毛利 ${cashMoney(r.open.filter(x => x.e).reduce((t, x) => t + x.e.gross, 0))}；${r.people.map(p => p.owed < -0.5 ? `${cashEsc(p.name)} 已領超過 ${cashMoney(-p.owed)}` : `${cashEsc(p.name)} 還沒付 ${cashMoney(p.owed)}`).join('、') || '沒有其他人要分'}；<b>李鎮宇${r.complete ? '（含公司保留）' : ''}可分 ${cashMoney(r.myShare)}</b>（算在自有資金裡）。`
-      + `未結算的公司開銷 ${cashMoney(r.run.overheadTotal)}（${cashEsc(r.run.claimMonths)}）照毛利比例分攤到列入的個案（只算到這個月，之後的攤提不算；整案排除的個案不分）。`
-      + (r.complete ? '已扣彭、連已領薪資和已付分潤款。' : `已扣彭、連已領薪資和已付分潤款。取消「列入」${r.noEstimate.length} 案（${r.noEstimate.map(c => cashEsc(c.name)).join('、')}）：剩下的錢整筆算成還沒付的。`)
-    : '所有未結算個案都取消了「列入」，剩下的錢全部算成還沒付的。勾選「列入」的個案，會照淨利潤儀表的規則（公司開銷分攤、預留營所稅、扣已付薪資和分潤款）算出每個人還有多少沒分。';
 
   const viewing = cashViewSnapshotId != null ? CASH_SNAPSHOTS.find(s => String(s.id) === String(cashViewSnapshotId)) : null;
   const historyRows = snaps.map((s, idx) => {
@@ -1130,7 +1125,6 @@ function cashRender() {
     </div>
     <div style="border:1px solid var(--border);border-radius:8px;overflow:hidden;margin-bottom:16px">
       <div style="padding:10px 12px;background:var(--surface2);font-size:13px;font-weight:600">未結算個案（只看填的「還可收」「還要付」和有沒有勾「列入」；沒填的當作已經收完付完；已收、已記成本從應收、應付、費用即時抓）</div>
-      <div style="padding:8px 12px;font-size:12px;line-height:1.7;border-bottom:1px solid var(--border)" id="cash-est-summary">${estSummary}</div>
       <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
         <thead><tr style="border-bottom:1px solid var(--border2)">${['列入', '個案', '已收', '已記成本', '預估還可收', '預估還要付', '預估毛利', '李鎮宇可分', '預估日', ''].map((h, i) => `<th style="padding:6px 10px;font-size:11px;color:var(--text3);text-align:${i === 0 ? 'center' : i > 1 && i < 8 ? 'right' : 'left'}">${h}</th>`).join('')}</tr></thead>
         <tbody>${wipRows}</tbody></table></div>
