@@ -737,3 +737,18 @@ Update this section after every completed slice with the commit, entry files, va
   - `cashReservedPayables`: a row whose bank is blank or matches no registered account uses the earliest asOfDate (was the latest), carries `matched: false`, and the detail shows 「（扣款帳戶待確認）」.
   - 未領分潤 已領超過 (negative) lines get `due90: 0`, so overdrawn profit no longer raises 今日可動用. The line is still shown.
   - Checks: new `smoke-codex-reserved-fixes.mjs` 9/9; all 37 smoke suites pass; verify-ops-modularization PASS.
+- 單據檔名 (the user on 2026-12-03, screenshot of the 單據 window showing `20261203_165510_8A282CE9-…_c.jpg`: 「照片的上傳檔案會變成亂碼，要加入可以在這裡改檔名的功能，或著系統預設廠商名稱加上當天日期為檔名，若是發票就加上發票的字樣方便辨識」): branch `claude/receipt-file-names` from `main@9d8525d`. General change.
+  - Uploads are named 「廠商_YYYYMMDD」 when a name is known, via `receiptNamesFor(target, count)` and `receiptWhoFor`.
+    - A row uses vendor, else item, else summary.
+    - The desktop 請款 form uses `#pr-vendor`, the phone 請款 form `#m-pr-vendor`, and the phone expense form `#m-ex-item`. A leading vendor code 「V012 - 」 is stripped.
+    - The inbox uses the user's name.
+    - Repeats on the same row or form get _2, _3. With no name known, the old 「時間_原檔名」 is kept.
+    - The extension follows the real file: compressed photos are .jpg, PDFs .pdf.
+  - The 單據 window has 「這次上傳的是發票（檔名加「發票」）」 (`#rc-modal-invoice`, reset each time the window opens). When checked, uploads into that row get 「_發票」.
+  - 「改檔名」 next to every attachment in the 單據 window and in 應付「設定附件連結」 (`receiptRenameAttachment`, only for users who can attach).
+    - Prompts for a name and keeps the extension.
+    - Drive files are renamed with `PATCH drive/v3/files/{id}`. If Drive refuses (another user's file, 403/404), only the name in OPS changes and a warning says so.
+    - Writes an audit log 「單據改檔名：舊 → 新」.
+  - `smoke-lib.mjs` Drive mock now answers `PATCH files/{id}` (404 for unknown ids).
+  - Codex review (local CLI) found 4 more, all reproduced and fixed: full vendor codes with a hyphen (OT-010) are stripped by matching VENDORS first; the attachments of the 請款 being edited (desktop `payreqEditId`, phone `mobilePrEditId`) count for _2; a blank rename is refused before `receiptSafeName` turns it into 「photo」; the rename re-finds the row and attachment by id after the Drive call, in case a cloud update replaced the row meanwhile.
+  - Checks: new `smoke-receipt-names.mjs` 13/13; smoke-mobile expectations updated to the new names (費用 attachment 「單據測試費用_20261006.jpg」, inbox photo 「李鎮宇_20261006.jpg」) 207/207; full run of all 38 suites otherwise passed; verify-ops-modularization PASS.

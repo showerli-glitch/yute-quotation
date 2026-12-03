@@ -596,12 +596,12 @@ await page.evaluate(() => mobileGo('me'));
 await page.click('#m-me-inbox');
 await page.waitForTimeout(500);
 const inbox = await page.evaluate(() => ({ n: document.querySelectorAll('#m-ib-list .m-card').length, text: document.getElementById('m-ib-list').innerText, files: mobileInboxItems.length }));
-check('單據匣列出本人資料夾的檔案（4 個），已附在費用／請款上的標示「已使用」', inbox.n === 4 && inbox.text.includes('已使用') && inbox.text.includes('c.jpg'), inbox);
+check('單據匣列出本人資料夾的檔案（4 個），已附在費用／請款上的標示「已使用」；在費用上補的單據檔名是「費用項目_日期」', inbox.n === 4 && inbox.text.includes('已使用') && inbox.text.includes('單據測試費用_20261006.jpg'), inbox);
 await pickFiles('#page-minbox .m-submit:has-text("拍照")', [{ name: 'camera.png', mimeType: 'image/png', buffer: PNG }]);
 await page.waitForTimeout(400);
-check('單據匣拍照（連拍）：新檔出現在最上面、標示「未使用」', await page.evaluate(() => { const first = document.querySelector('#m-ib-list .m-card'); return first.textContent.includes('camera.jpg') && first.textContent.includes('未使用'); }));
-await page.locator('#m-ib-list .m-card:has-text("camera.jpg") .m-act:has-text("用於請款")').click();
-check('「用於請款」：帶著這張單據回到請款表單', await page.evaluate(() => currentPage === 'mapply' && !document.getElementById('m-ap-payreq').hidden && receiptPending.payreq.length === 1 && /camera\.jpg$/.test(receiptPending.payreq[0].name) && document.querySelectorAll('#m-pr-atts .m-att').length === 1));
+check('單據匣拍照（連拍）：新檔（檔名「本人_日期」）出現在最上面、標示「未使用」', await page.evaluate(() => { const first = document.querySelector('#m-ib-list .m-card'); return first.textContent.includes('李鎮宇_20261006.jpg') && first.textContent.includes('未使用'); }));
+await page.locator('#m-ib-list .m-card:has-text("李鎮宇_20261006.jpg") .m-act:has-text("用於請款")').click();
+check('「用於請款」：帶著這張單據回到請款表單', await page.evaluate(() => currentPage === 'mapply' && !document.getElementById('m-ap-payreq').hidden && receiptPending.payreq.length === 1 && receiptPending.payreq[0].name === '李鎮宇_20261006.jpg' && document.querySelectorAll('#m-pr-atts .m-att').length === 1));
 // desktop expense list button
 await page.setViewportSize({ width: 1440, height: 900 });
 await page.evaluate(() => navTo('expense', document.getElementById('nav-expense')));

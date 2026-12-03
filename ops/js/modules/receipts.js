@@ -94,7 +94,7 @@ function receiptCompress(file) {
   });
 }
 
-async function receiptUploadFile(file) {
+async function receiptUploadFile(file, baseName = '') {
   const folder = receiptFolderId();
   let blob = file;
   let name = receiptSafeName(file.name || 'photo.jpg');
@@ -104,7 +104,9 @@ async function receiptUploadFile(file) {
     blob = out.blob;
     if (out.compressed) { type = 'image/jpeg'; name = name.replace(/\.[^.]+$/, '') + '.jpg'; }
   }
-  const metadata = { name: receiptStamp() + '_' + name, parents: [folder] };
+  // 有廠商／項目可用就叫「廠商_日期（_發票）」，不用手機給的亂碼檔名；副檔名照實際檔案。
+  const ext = (name.match(/\.[^.]+$/) || [''])[0];
+  const metadata = { name: baseName ? receiptSafeName(baseName) + ext : receiptStamp() + '_' + name, parents: [folder] };
   const boundary = 'ops' + Math.random().toString(36).slice(2);
   const body = new Blob([
     `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n`,
@@ -121,15 +123,16 @@ async function receiptUploadFile(file) {
   return { id: data.id, name: data.name, url: data.webViewLink || `https://drive.google.com/file/d/${data.id}/view`, at: new Date().toISOString(), by: currentUser?.name || '' };
 }
 
-async function receiptUploadMany(files) {
+async function receiptUploadMany(files, target = null) {
   const list = [...files];
   const done = [];
+  const names = receiptNamesFor(target, list.length);
   receiptBusy = true;
   receiptRenderBusy();
   try {
     for (let i = 0; i < list.length; i += 1) {
       showToast(`上傳單據 ${i + 1}/${list.length}…`);
-      done.push(await receiptUploadFile(list[i]));
+      done.push(await receiptUploadFile(list[i], names[i]));
     }
     if (list.length) showToast(`已上傳 ${list.length} 個單據 ✓`, 'success');
   } catch (e) {
@@ -152,7 +155,7 @@ async function receiptFilesChosen(input) {
   input.value = '';
   if (!files.length || !receiptTarget) return;
   const target = receiptTarget;
-  const uploaded = await receiptUploadMany(files);
+  const uploaded = await receiptUploadMany(files, target);
   if (uploaded.length) receiptDeliver(target, uploaded);
 }
 
@@ -235,6 +238,7 @@ function receiptOpenAttachModal(collection, id) {
   if (!row) return;
   receiptModalTarget = { collection, id };
   receiptClearQueued('attach-modal');
+  const inv = document.getElementById('rc-modal-invoice'); if (inv) inv.checked = false;
   openModal('modal-attachments');
   receiptRenderAttachModal();
 }
@@ -249,9 +253,12 @@ function receiptRenderAttachModal() {
   const list = document.getElementById('rc-modal-list');
   list.textContent = '';
   const atts = Array.isArray(row.attachments) ? row.attachments : [];
-  if (!atts.length) { const e = document.createElement('div'); e.className = 'rc-empty'; e.textContent = '還沒有單據'; list.appendChild(e); }
-  list.appendChild(receiptAttachmentEls(row));
   const can = receiptCanAttach(receiptModalTarget.collection, row);
+  if (!atts.length) { const e = document.createElement('div'); e.className = 'rc-empty'; e.textContent = '還沒有單據'; list.appendChild(e); }
+  const { collection, id } = receiptModalTarget;
+  atts.forEach((a, i) => list.appendChild(receiptAttRow(a, null, '', can ? () => receiptRenameAttachment(collection, id, i) : null)));
+  const inv = document.getElementById('rc-modal-invoice-wrap');
+  if (inv) inv.hidden = !can;
   document.getElementById('rc-modal-actions').hidden = !can;
   const drop = document.getElementById('rc-modal-drop');
   if (drop) drop.hidden = !can;
@@ -282,7 +289,7 @@ function receiptAcceptable(file) {
 }
 
 async function receiptSendFiles(target, files) {
-  const uploaded = await receiptUploadMany(files);
+  const uploaded = await receiptUploadMany(files, target);
   if (uploaded.length) receiptDeliver(target, uploaded);
 }
 
@@ -370,7 +377,7 @@ function receiptPayreqAttachBtn(p) {
   return n ? `<button class="btn btn-ghost btn-sm" style="font-size:10px" onclick="receiptOpenAttachModal('PAYABLES',${Number(p.id)})">單據（${n}）</button>` : '';
 }
 
-function receiptAttRow(a, onRemove, tag) {
+function receiptAttRow(a, onRemove, tag, onRename) {
   const row = document.createElement('div');
   row.className = 'rc-att';
   const link = document.createElement('a');
@@ -378,6 +385,12 @@ function receiptAttRow(a, onRemove, tag) {
   link.textContent = '📎 ' + (a.name || '單據');
   row.appendChild(link);
   if (tag) { const t = document.createElement('span'); t.className = 'rc-att-tag'; t.textContent = tag; row.appendChild(t); }
+  if (onRename) {
+    const rn = document.createElement('button');
+    rn.type = 'button'; rn.className = 'rc-att-rename'; rn.textContent = '改檔名'; rn.title = '改這個單據的檔名（雲端硬碟的檔名一起改）';
+    rn.addEventListener('click', onRename);
+    row.appendChild(rn);
+  }
   if (onRemove) {
     const rm = document.createElement('button');
     rm.type = 'button'; rm.textContent = '✕'; rm.title = '移除（雲端硬碟的檔案會留著）'; rm.setAttribute('aria-label', '移除單據');
@@ -412,7 +425,8 @@ function receiptRenderLinksModal() {
     box.textContent = '';
     const atts = Array.isArray(pyLinkTarget.attachments) ? pyLinkTarget.attachments : [];
     if (!atts.length) { const e = document.createElement('div'); e.className = 'rc-empty'; e.textContent = '還沒有單據'; box.appendChild(e); }
-    atts.forEach(a => box.appendChild(receiptAttRow(a)));
+    const can = receiptCanAttach('PAYABLES', pyLinkTarget);
+    atts.forEach((a, i) => box.appendChild(receiptAttRow(a, null, '', can ? () => receiptRenameAttachment('PAYABLES', pyLinkTarget.id, i) : null)));
   }
   const inv = document.getElementById('link-invoice');
   if (inv && !inv.value.trim() && pyLinkTarget.invoiceLink) inv.value = pyLinkTarget.invoiceLink;
@@ -423,4 +437,96 @@ function receiptRenderLinksModal() {
 function receiptClearQueued(zone) {
   if (receiptQueued && receiptQueued.zone === zone) receiptQueued = null;
   receiptRenderDropZones();
+}
+
+// ── 檔名：廠商（或費用項目）＋上傳當天日期，單據視窗勾「發票」就加「_發票」；同一筆重複就加 _2、_3 ──
+function receiptWhoFor(target) {
+  // 廠商選單的值是「代碼 - 名稱」（代碼可能有連字號，例如 OT-010）：對得到廠商就用名稱，對不到再去掉開頭的代碼。
+  const strip = v => {
+    const text = String(v || '').trim();
+    const hit = (typeof VENDORS !== 'undefined' ? VENDORS : []).find(x => x && x.code && text === `${x.code} - ${x.name}`);
+    return hit ? String(hit.name).trim() : text.replace(/^[A-Za-z0-9][A-Za-z0-9_-]*\s+-\s+/, '').trim();
+  };
+  const val = id => document.getElementById(id)?.value || '';
+  if (!target) return '';
+  if (target.kind === 'row') {
+    const row = receiptRow(target.collection, target.id);
+    return strip(row && (row.vendor || row.item || row.summary));
+  }
+  if (target.kind === 'form') {
+    if (target.form === 'payreqDesk') return strip(val('pr-vendor'));
+    if (target.form === 'payreq') return strip(val('m-pr-vendor'));
+    if (target.form === 'expense') return strip(val('m-ex-item'));
+  }
+  return strip(currentUser?.name);
+}
+
+function receiptNamesFor(target, count) {
+  const who = receiptWhoFor(target);
+  if (!who) return Array(count).fill('');
+  const modalOpen = document.getElementById('modal-attachments')?.classList.contains('open');
+  const invoice = target?.kind === 'row' && modalOpen && !!receiptModalTarget && receiptModalTarget.collection === target.collection
+    && Number(receiptModalTarget.id) === Number(target.id) && !!document.getElementById('rc-modal-invoice')?.checked;
+  const base = `${who}_${localDateKey().replace(/-/g, '')}${invoice ? '_發票' : ''}`;
+  // 同一筆已經有的單據也算：編輯中的請款（桌面 payreqEditId、手機 mobilePrEditId）原本附的加上這次待送出的。
+  const editingId = target?.form === 'payreqDesk' ? (typeof payreqEditId !== 'undefined' ? payreqEditId : null)
+    : target?.form === 'payreq' ? (typeof mobilePrEditId !== 'undefined' ? mobilePrEditId : null) : null;
+  const editingAtts = editingId != null && editingId !== '' ? (PAYABLES.find(p => Number(p.id) === Number(editingId))?.attachments || []) : [];
+  const existing = target?.kind === 'row' ? (receiptRow(target.collection, target.id)?.attachments || [])
+    : target?.kind === 'form' ? [...editingAtts, ...(receiptPending[target.form] || [])] : [];
+  const taken = new Set(existing.map(a => String(a.name || '').replace(/\.[^.]+$/, '')));
+  const out = [];
+  for (let i = 0, n = 1; out.length < count; n += 1) {
+    const name = receiptSafeName(n === 1 ? base : `${base}_${n}`);
+    if (!taken.has(name)) { taken.add(name); out.push(name); }
+    if (n > 500) break;
+  }
+  while (out.length < count) out.push('');
+  return out;
+}
+
+// 改檔名：系統裡的名稱一定改；是雲端硬碟上傳的檔案，連雲端硬碟的檔名一起改（沒有權限改就只改系統裡的）。
+function receiptRenameAttachment(collection, id, index) {
+  const row = receiptRow(collection, id);
+  const att = row && Array.isArray(row.attachments) ? row.attachments[index] : null;
+  if (!att || !receiptCanAttach(collection, row)) return;
+  const current = String(att.name || '');
+  const ext = att.id ? (current.match(/\.[^.]+$/) || [''])[0] : '';
+  const input = window.prompt('新的檔名（副檔名會自動保留）', ext ? current.slice(0, -ext.length) : current);
+  if (input == null) return;
+  const raw = String(input).trim().replace(new RegExp(ext.replace('.', '\\.') + '$', 'i'), '').trim();
+  if (!raw) { showToast('檔名不能空白', 'error'); return; }
+  const base = receiptSafeName(raw);
+  const name = base + ext;
+  if (name === current) return;
+  const attKey = a => (a && (a.id || a.url)) || '';
+  const key = attKey(att);
+  const finish = (driveOk, why) => {
+    // 等雲端硬碟授權／回應的時候，同事的更新可能已經把整筆資料換掉：重新找這一筆和這個單據再改。
+    const cur = receiptRow(collection, id);
+    const curAtt = cur && Array.isArray(cur.attachments) ? (cur.attachments.find(a => key && attKey(a) === key) || null) : null;
+    if (!curAtt || !receiptCanAttach(collection, cur)) { showToast('這筆單據剛被別人改過，請重新開啟再改檔名', 'error'); receiptRefreshViews(); return; }
+    const before = auditClone(cur);
+    curAtt.name = name;
+    touchRowMeta(cur);
+    recordAuditLog('update', collection === 'EXPENSES' ? 'expense' : 'payable', cur.id, before, cur, { riskLevel: 'low', targetLabel: `單據改檔名：${current} → ${name}`, fields: ['attachments'] });
+    saveData();
+    receiptRefreshViews();
+    showToast(driveOk ? '檔名已改 ✓' : `系統裡的檔名已改；雲端硬碟的檔名沒改到（${why}）`, driveOk ? 'success' : 'warning');
+  };
+  if (!att.id) { finish(true); return; }
+  const rename = async () => {
+    try {
+      const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(att.id)}?supportsAllDrives=true&fields=id,name`, {
+        method: 'PATCH',
+        headers: { Authorization: 'Bearer ' + receiptToken, 'Content-Type': 'application/json; charset=UTF-8' },
+        body: JSON.stringify({ name }),
+      });
+      if (res.status === 401) receiptToken = '';
+      finish(res.ok, res.ok ? '' : (res.status === 403 || res.status === 404 ? '沒有這個檔案的修改權限' : `錯誤 ${res.status}`));
+    } catch (e) {
+      finish(false, String(e && e.message || e));
+    }
+  };
+  if (receiptTokenValid()) rename(); else { receiptAfterConnect = rename; receiptConnect(); }
 }

@@ -22,6 +22,8 @@
 .rc-att{display:flex;align-items:center;gap:8px;font-size:13px;min-width:0}
 .rc-att a{color:var(--text);text-decoration:underline;word-break:break-all}
 .rc-att-tag{font-size:10px;color:var(--text3);white-space:nowrap}
+.rc-att .rc-att-rename{flex:none;font-size:11px;padding:2px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text2);cursor:pointer;white-space:nowrap}
+.rc-att .rc-att-rename:hover{color:var(--accent);border-color:var(--accent)}
 .rc-att button{background:none;border:none;color:var(--text3);cursor:pointer;font-size:13px;padding:2px 6px}
 .rc-att button:hover{color:var(--danger,#c0392b)}
 /* phones already have 拍照／選檔案 buttons in the 單據 window; dragging is a desktop thing */

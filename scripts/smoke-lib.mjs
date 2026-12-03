@@ -150,6 +150,15 @@ export async function createHarness({ label, rootDir, port }) {
         state.driveFiles.push(file);
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(file) });
       }
+      if (url.startsWith('https://www.googleapis.com/drive/v3/files/') && route.request().method() === 'PATCH') {
+        mocked.add(url);
+        const id = decodeURIComponent(new URL(url).pathname.split('/').pop());
+        const file = state.driveFiles.find(f => f.id === id);
+        if (!file) return route.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
+        let meta = {}; try { meta = JSON.parse(route.request().postData() || '{}'); } catch (e) {}
+        if (meta.name) file.name = meta.name;
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: file.id, name: file.name }) });
+      }
       if (url.startsWith('https://www.googleapis.com/drive/v3/files?')) {
         mocked.add(url);
         const q = decodeURIComponent(new URL(url).searchParams.get('q') || '');
