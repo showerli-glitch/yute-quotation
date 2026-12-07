@@ -309,7 +309,7 @@ function qmMoreView() {
       <button type="button" onclick="qmOpenPage('prices')">編輯工項單價<span>›</span></button>
       <button type="button" onclick="qmOpenPage('newitem')">新增工項到資料庫<span>›</span></button>
     </div>
-    <div class="qm-actions"><button type="button" class="qm-btn qm-plain qm-wide" onclick="exportJSON()">匯出 JSON</button><button type="button" class="qm-btn qm-plain qm-wide" onclick="importJSON()">匯入 JSON</button></div>
+    <div class="qm-actions"><button type="button" class="qm-btn qm-plain qm-wide" onclick="importJSON()">開啟 JSON</button><button type="button" class="qm-btn qm-plain qm-wide" onclick="exportJSON()">儲存 JSON</button></div>
     <div class="qm-actions"><button type="button" class="qm-btn qm-plain qm-wide qm-red" onclick="qmLogout()">登出</button></div>`;
   return { head, body };
 }
