@@ -149,7 +149,9 @@ function xlSumRow(ws, r, label, value, o){
 }
 
 function xlSafeSheetName(raw, used){
-  let n = String(raw).replace(/[\\\/\?\*\[\]:]/g, ' ').replace(/^'+|'+$/g, '').trim().slice(0, 31) || '工項';
+  // Excel 分頁名稱不能有 \ / ? * [ ] :，全形的 ／＼？＊［］： 也一樣不行（否則開檔會「修復」掉整頁），一律換成「、」
+  let n = [...String(raw)].map(ch => /[\\\/\?\*\[\]:]/.test(ch.normalize('NFKC')) ? '、' : ch).join('')
+    .replace(/^'+|'+$/g, '').trim().slice(0, 31) || '工項';
   let k = 2, base = n;
   while (used.has(n.toLowerCase())) { const tail = '(' + (k++) + ')'; n = base.slice(0, 31 - tail.length) + tail; }
   used.add(n.toLowerCase());

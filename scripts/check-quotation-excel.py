@@ -1,7 +1,7 @@
 """Checks the two workbooks saved by scripts/smoke-quotation-excel.mjs (needs openpyxl).
 Usage: python3 scripts/check-quotation-excel.py <outDir>
 """
-import json, re, sys, os
+import json, re, sys, os, unicodedata
 import openpyxl, zipfile
 
 out = sys.argv[1]
@@ -59,7 +59,7 @@ names = wb.sheetnames
 check('詢價 Excel：總表＋每個大項一頁', names[0] == '總表' and len(names) == 1 + len(exp['sections']), names)
 zh = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十']
 for i, s in enumerate(exp['sections']):
-    check(f'分頁名稱 {names[i+1]}', names[i + 1] == f'{zh[i]}-{s["cat"]}'[:31], names[i + 1])
+    check(f'分頁名稱 {names[i+1]}', names[i + 1] == re.sub(r'[\\/?*\[\]:]', '、', unicodedata.normalize('NFKC', f'{zh[i]}-{s["cat"]}')) [:31] or names[i + 1] == ''.join('、' if re.match(r'[\\/?*\[\]:]', unicodedata.normalize('NFKC', ch)) else ch for ch in f'{zh[i]}-{s["cat"]}')[:31], names[i + 1])
 f0 = wb['總表']
 hr0 = [r for r in f0.iter_rows() if r[0].value == '項次'][0][0].row
 for i, s in enumerate(exp['sections']):
@@ -104,6 +104,9 @@ long_note = '這是一段很長的備註文字，用來確認匯出後列高會�
 long_cat = '大項備註也很長，需要換行顯示才看得完整的內容文字說明'
 check('明細表長備註那一列自動加高', (h(wb['明細表'], long_note) or 0) >= 40, h(wb['明細表'], long_note))
 check('報價單長大項備註那一列自動加高', (h(wb['報價單'], long_cat) or 0) >= 30, h(wb['報價單'], long_cat))
+
+bad = [n for n in openpyxl.load_workbook(os.path.join(out, 'inquiry.xlsx')).sheetnames if re.search(r'[\\/?*\[\]:]', unicodedata.normalize('NFKC', n))]
+check('分頁名稱沒有 Excel 不允許的字元（含全形）', not bad, bad)
 
 print('ALL PASS' if not fails else f'{fails} FAIL')
 sys.exit(1 if fails else 0)
