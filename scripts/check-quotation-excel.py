@@ -89,5 +89,11 @@ check('面單合計=SUM、稅=ROUND 5%、總金額=合計+稅',
 allvals = ' '.join(str(c.value) for ws in wb for r in ws.iter_rows() for c in r if c.value is not None)
 check('詢價單不含我們的管理費等自家費用', '監工管理費' not in allvals and '清潔' not in allvals.split('面單')[0])
 
+wb = openpyxl.load_workbook(os.path.join(out, 'inquiry-blank.xlsx'))
+for name in wb.sheetnames[1:]:
+    ws = wb[name]
+    hr = [r for r in ws.iter_rows() if r[0].value == '項次'][0][0].row
+    check(f'工程資料空白時 {name} 重複列只到欄名列（第 {hr} 列）', ws.print_title_rows in (f'1:{hr}', f'$1:${hr}'), ws.print_title_rows)
+
 print('ALL PASS' if not fails else f'{fails} FAIL')
 sys.exit(1 if fails else 0)

@@ -165,10 +165,14 @@ async function xlSave(wb, fname){
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-async function xlStart(){
+async function xlStart(fallback){
   if (!quoteItems.length) { alert('請先加入工項再匯出'); return null; }
   let ExcelJS;
-  try { ExcelJS = await loadExcelJS(); } catch (e) { alert(e.message); return null; }
+  try { ExcelJS = await loadExcelJS(); }
+  catch (e) {
+    if (fallback) { await fallback(); return null; }
+    alert(e.message); return null;
+  }
   const wb = new ExcelJS.Workbook();
   wb.creator = '宇德室內裝修股份有限公司';
   wb.created = new Date();
@@ -179,8 +183,10 @@ async function xlStart(){
 }
 
 // ── 匯出 Excel：跟列印 PDF 同版面 ──
-async function exportToExcel(){
-  const st = await xlStart(); if (!st) return;
+// 原本 SheetJS 版（output.js）留作備援：離線或 Excel 元件下載失敗時改用它，至少還能匯出。
+const _legacyExportToExcel = window.exportToExcel;
+window.exportToExcel = async function exportToExcel(){
+  const st = await xlStart(typeof _legacyExportToExcel === 'function' ? _legacyExportToExcel : null); if (!st) return;
   const { wb, logoId, P } = st;
   const { mgmtPct, beforeTax, tax, total } = getCalc();
   const sections = Object.entries(getSections());
@@ -246,9 +252,10 @@ async function exportToExcel(){
 
   // 第 2 頁起：報價明細表（每頁重複抬頭）
   const metaLine = (P.name ? '工程名稱：' + P.name : '') + (P.client ? '　業主：' + P.client : '') + (P.addr ? '　工程地址：' + P.addr : '');
-  const ws2 = xlNewSheet(wb, '明細表', '1:4');
+  const ws2 = xlNewSheet(wb, '明細表');
   r = xlPageHeader(ws2, P, logoId, metaLine);
-  xlTitle(ws2, r, '報 價 明 細 表', 13); r++;
+  xlTitle(ws2, r, '報 價 明 細 表', 13);
+  ws2.pageSetup.printTitlesRow = '1:' + r; r++;
   sIdx = 0;
   sections.forEach(([cat, items]) => {
     ws2.getRow(r).height = 8; r++;
@@ -266,7 +273,7 @@ async function exportToExcel(){
   });
 
   await xlSave(wb, '宇德報價單_' + (P.name || '新工程') + '_' + P.date + '.xlsx');
-}
+};
 
 // ── 詢價 Excel：面單＋每個大項一個分頁，單價空白，公式自動加總 ──
 async function exportInquiryExcel(){
@@ -282,10 +289,11 @@ async function exportInquiryExcel(){
   sections.forEach(([cat, items], s) => {
     const n = NUM_ZH[s] || String(s + 1);
     const name = xlSafeSheetName(n + '-' + cat, used);
-    const ws = xlNewSheet(wb, name, '1:5');
+    const ws = xlNewSheet(wb, name);
     let r = xlPageHeader(ws, P, logoId, metaLine);
     xlTitle(ws, r, n + '、' + cat, 13); r++;
-    xlColHeads(ws, r); r++;
+    xlColHeads(ws, r);
+    ws.pageSetup.printTitlesRow = '1:' + r; r++;
     const first = r;
     items.forEach((it, i) => {
       xlItemRow(ws, r, [i + 1, it.name, it.unit, Number(it.qty) || 0, null, { formula: 'D' + r + '*E' + r, result: 0 }, it.note || ''],
