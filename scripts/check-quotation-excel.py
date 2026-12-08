@@ -95,5 +95,15 @@ for name in wb.sheetnames[1:]:
     hr = [r for r in ws.iter_rows() if r[0].value == '項次'][0][0].row
     check(f'工程資料空白時 {name} 重複列只到欄名列（第 {hr} 列）', ws.print_title_rows in (f'1:{hr}', f'$1:${hr}'), ws.print_title_rows)
 
+wb = openpyxl.load_workbook(os.path.join(out, 'quote.xlsx'))
+def h(ws, text):
+    for r in ws.iter_rows():
+        for c in r:
+            if c.value == text: return ws.row_dimensions[c.row].height
+long_note = '這是一段很長的備註文字，用來確認匯出後列高會跟著變高，不會被裁切掉看不到內容'
+long_cat = '大項備註也很長，需要換行顯示才看得完整的內容文字說明'
+check('明細表長備註那一列自動加高', (h(wb['明細表'], long_note) or 0) >= 40, h(wb['明細表'], long_note))
+check('報價單長大項備註那一列自動加高', (h(wb['報價單'], long_cat) or 0) >= 30, h(wb['報價單'], long_cat))
+
 print('ALL PASS' if not fails else f'{fails} FAIL')
 sys.exit(1 if fails else 0)

@@ -37,6 +37,8 @@ const expected = await page.evaluate(() => {
   const cats = [...new Set(dbItems.map(d => d['類別']))].slice(0, 4);
   cats.forEach(c => dbItems.filter(d => d['類別'] === c).slice(0, 3).forEach(it => addItem(it)));
   quoteItems[0].qty = 2.5; quoteItems[0].price = 1234.6; quoteItems[0].note = '測試備註';
+  quoteItems[1].note = '這是一段很長的備註文字，用來確認匯出後列高會跟著變高，不會被裁切掉看不到內容';
+  catNotes[quoteItems[1].cat] = '大項備註也很長，需要換行顯示才看得完整的內容文字說明';
   document.getElementById('projName').value = '測試工程';
   document.getElementById('projClient').value = '王先生';
   document.getElementById('projAddr').value = '台北市測試路1號';

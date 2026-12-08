@@ -114,8 +114,16 @@ function xlColHeads(ws, r){
 }
 
 // 一列明細：[項次, 名稱, 單位, 數量, 單價, 複價, 備註]；單價／複價可以是數字或 {formula,result}
+// 估算換行後需要幾行（中文字算 1、英數算 0.55），Excel 不會替指定高度的列自動長高，所以每列自己算高度。
+function xlLines(text, perLine){
+  return String(text == null ? '' : text).split('\n').reduce((n, part) => {
+    let w = 0; for (const ch of part) w += ch.charCodeAt(0) < 0x2E80 ? 0.55 : 1;
+    return n + Math.max(1, Math.ceil(w / perLine));
+  }, 0);
+}
 function xlItemRow(ws, r, vals, o){
   o = o || {};
+  ws.getRow(r).height = Math.ceil(Math.max(18, xlLines(vals[1], 26) * 12.5 + 5, xlLines(vals[6], 12) * 10.5 + 5));
   const b = XL_BOX(o.borderColor || 'AAAAAA');
   xlSet(ws.getCell(r, 1), vals[0], { h: 'center', border: b });
   xlSet(ws.getCell(r, 2), vals[1], { wrap: true, border: b });
@@ -210,7 +218,7 @@ window.exportToExcel = async function exportToExcel(){
   const num = () => NUM_ZH[sIdx] || String(sIdx + 1);
   const addRow = (name, unit, qty, price, amt, note) => {
     xlItemRow(ws1, r, [num(), name, unit, qty, price, amt, note || '']);
-    ws1.getRow(r).height = 18; r++; sIdx++;
+    r++; sIdx++;
   };
   sections.forEach(([cat, items]) => {
     const t = Math.round(items.reduce((s, i) => s + i.qty * i.price, 0));
@@ -326,7 +334,7 @@ async function exportInquiryExcel(){
   sheetInfo.forEach(si => {
     xlItemRow(ws0, r, [si.n, si.cat, '式', 1, { formula: xlSheetRef(si.name) + '!F' + si.subRow, result: 0 }, { formula: 'D' + r + '*E' + r, result: 0 }, '詳「' + si.name + '」分頁'],
       { priceFmt: XL_NUM_BLANK0, amtFmt: XL_NUM_BLANK0 });
-    ws0.getRow(r).height = 18; r++;
+    r++;
   });
   const last = r - 1;
   const sumRow = r;
