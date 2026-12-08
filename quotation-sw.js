@@ -11,7 +11,7 @@ const SHELL = [
   'quotation.webmanifest',
   'quotation/styles/quotation.css', 'quotation/styles/mobile.css',
   'quotation/js/boot.js', 'quotation/js/defaultitems.js', 'quotation/js/addeditems.js', 'quotation/js/items.js', 'quotation/js/quote.js',
-  'quotation/js/output.js', 'quotation/js/app.js', 'quotation/js/pwa.js', 'quotation/js/mobile.js', 'quotation/js/pricesync.js', 'quotation/js/selsum.js', 'quotation/js/shell.js',
+  'quotation/js/output.js', 'quotation/js/app.js', 'quotation/js/pwa.js', 'quotation/js/mobile.js', 'quotation/js/pricesync.js', 'quotation/js/selsum.js', 'quotation/js/excel.js', 'quotation/js/shell.js',
   'quotation/icons/icon-192.png', 'quotation/icons/icon-512.png', 'quotation/icons/apple-touch-icon.png',
 ];
 
@@ -41,6 +41,7 @@ function isImmutableThirdParty(url) {
   return (url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/10.12.0/'))
     || (url.hostname === 'cdnjs.cloudflare.com' && url.pathname.startsWith('/ajax/libs/xlsx/0.18.5/'))
     || (url.hostname === 'cdnjs.cloudflare.com' && url.pathname.startsWith('/ajax/libs/html2pdf.js/0.10.1/'))
+    || (url.hostname === 'cdnjs.cloudflare.com' && url.pathname.startsWith('/ajax/libs/exceljs/4.4.0/'))
     || url.hostname === 'fonts.googleapis.com'
     || url.hostname === 'fonts.gstatic.com';
 }

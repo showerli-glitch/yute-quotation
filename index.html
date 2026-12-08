@@ -7,20 +7,20 @@
 <link rel="icon" type="image/svg+xml" href="https://showerli-glitch.github.io/yute-quotation/favicon.svg?v=202606222000">
 <link rel="icon" href="https://showerli-glitch.github.io/yute-quotation/favicon.ico?v=202606222000" sizes="any">
 <link rel="icon" type="image/png" href="https://showerli-glitch.github.io/yute-quotation/favicon.png?v=202606222000">
-<link rel="manifest" href="quotation.webmanifest?v=4e619a9f">
+<link rel="manifest" href="quotation.webmanifest?v=463819f9">
 <meta name="theme-color" content="#123D33">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="宇德報價">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="apple-touch-icon" href="quotation/icons/apple-touch-icon.png?v=4e619a9f">
-<link rel="stylesheet" href="quotation/styles/quotation.css?v=4e619a9f">
-<link rel="stylesheet" href="quotation/styles/mobile.css?v=4e619a9f">
+<link rel="apple-touch-icon" href="quotation/icons/apple-touch-icon.png?v=463819f9">
+<link rel="stylesheet" href="quotation/styles/quotation.css?v=463819f9">
+<link rel="stylesheet" href="quotation/styles/mobile.css?v=463819f9">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
-<script src="quotation/js/boot.js?v=4e619a9f"></script>
+<script src="quotation/js/boot.js?v=463819f9"></script>
 </head>
 <body>
 
@@ -174,6 +174,7 @@
       <button class="btn" onclick="exportJSON()" style="font-size:12px;color:#777">儲存 JSON</button>
       <button class="btn btn-primary" onclick="doPrint()" style="font-size:14px;padding:10px 20px;letter-spacing:0.5px">🖨️ 列印 PDF</button>
       <button class="btn" onclick="exportToExcel()" style="background:#1a7a4a;color:#fff;border-color:#1a7a4a;font-size:14px;padding:10px 20px;letter-spacing:0.5px">📊 匯出 Excel</button>
+      <button class="btn" onclick="exportInquiryExcel()" style="background:#fff;color:#1a7a4a;border-color:#1a7a4a;font-size:14px;padding:10px 20px;letter-spacing:0.5px">📋 詢價 Excel</button>
     </div>
     <div class="total-block" style="text-align:right">
       <div class="lbl">報價總金額（含稅）</div>
@@ -225,6 +226,7 @@
       <button class="btn" onclick="exportJSON()" style="font-size:12px;color:#777">儲存 JSON</button>
       <button class="btn btn-primary" onclick="doPrint()" style="font-size:14px;padding:10px 20px;letter-spacing:0.5px">🖨️ 列印 PDF</button>
       <button class="btn" onclick="exportToExcel()" style="background:#1a7a4a;color:#fff;border-color:#1a7a4a;font-size:14px;padding:10px 20px;letter-spacing:0.5px">📊 匯出 Excel</button>
+      <button class="btn" onclick="exportInquiryExcel()" style="background:#fff;color:#1a7a4a;border-color:#1a7a4a;font-size:14px;padding:10px 20px;letter-spacing:0.5px">📋 詢價 Excel</button>
     </div>
     <div id="driveFileList" style="display:none;width:fit-content;max-width:100%;min-width:340px;padding:10px 12px;background:#fff;border:1px solid #dce8f5;border-radius:8px"><div style="font-size:12px;font-weight:600;color:#1a5fb4;margin-bottom:7px">公司 Google Drive 報價清單</div><input id="driveFileSearch" type="text" placeholder="搜尋檔名…" oninput="renderDriveFiles()" style="width:100%;box-sizing:border-box;font-size:12px;padding:5px 8px;margin-bottom:7px;border:1px solid #dce8f5;border-radius:4px"><div id="driveFiles"></div></div>
     <div id="selectionSumBlock" style="display:none;padding:6px 14px;background:#fffbf0;border:1px solid #f5c518;border-radius:6px;text-align:right;min-width:120px">
@@ -244,17 +246,18 @@
 
 <div class="print-doc" id="printDoc"></div>
 
-<script src="quotation/js/defaultitems.js?v=4e619a9f"></script>
-<script src="quotation/js/addeditems.js?v=4e619a9f"></script>
-<script src="quotation/js/items.js?v=4e619a9f"></script>
-<script src="quotation/js/quote.js?v=4e619a9f"></script>
-<script src="quotation/js/output.js?v=4e619a9f"></script>
-<script src="quotation/js/app.js?v=4e619a9f"></script>
-<script src="quotation/js/pwa.js?v=4e619a9f"></script>
-<script src="quotation/js/mobile.js?v=4e619a9f"></script>
-<script src="quotation/js/pricesync.js?v=4e619a9f"></script>
-<script src="quotation/js/selsum.js?v=4e619a9f"></script>
+<script src="quotation/js/defaultitems.js?v=463819f9"></script>
+<script src="quotation/js/addeditems.js?v=463819f9"></script>
+<script src="quotation/js/items.js?v=463819f9"></script>
+<script src="quotation/js/quote.js?v=463819f9"></script>
+<script src="quotation/js/output.js?v=463819f9"></script>
+<script src="quotation/js/app.js?v=463819f9"></script>
+<script src="quotation/js/pwa.js?v=463819f9"></script>
+<script src="quotation/js/mobile.js?v=463819f9"></script>
+<script src="quotation/js/pricesync.js?v=463819f9"></script>
+<script src="quotation/js/selsum.js?v=463819f9"></script>
+<script src="quotation/js/excel.js?v=463819f9"></script>
 </div><!-- end mainApp -->
-<script src="quotation/js/shell.js?v=4e619a9f"></script>
+<script src="quotation/js/shell.js?v=463819f9"></script>
 </body>
 </html>

@@ -296,6 +296,7 @@ function qmMoreView() {
   const body = `
     <div class="qm-label">輸出給客戶（版型和電腦版相同）</div>
     <div class="qm-actions"><button type="button" class="qm-btn qm-primary qm-wide qm-tall" onclick="qmPdf()">輸出 PDF</button><button type="button" class="qm-btn qm-outline qm-wide qm-tall" onclick="exportToExcel()">下載 Excel</button></div>
+    <div class="qm-actions" style="margin-top:8px"><button type="button" class="qm-btn qm-outline qm-wide qm-tall" onclick="exportInquiryExcel()">詢價 Excel（給工班填單價）</button></div>
     <div class="qm-hint">PDF：產生 A4 檔案後可以直接分享到 Line、Email，或存到「檔案」。</div>
     <div class="qm-label">報價單</div>
     <div class="qm-list">
