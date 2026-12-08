@@ -56,11 +56,11 @@ for i, s in enumerate(exp['sections']):
 # ── 詢價 Excel ──
 wb = openpyxl.load_workbook(os.path.join(out, 'inquiry.xlsx'))
 names = wb.sheetnames
-check('詢價 Excel：面單＋每個大項一頁', names[0] == '面單' and len(names) == 1 + len(exp['sections']), names)
+check('詢價 Excel：總表＋每個大項一頁', names[0] == '總表' and len(names) == 1 + len(exp['sections']), names)
 zh = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十']
 for i, s in enumerate(exp['sections']):
     check(f'分頁名稱 {names[i+1]}', names[i + 1] == f'{zh[i]}-{s["cat"]}'[:31], names[i + 1])
-f0 = wb['面單']
+f0 = wb['總表']
 hr0 = [r for r in f0.iter_rows() if r[0].value == '項次'][0][0].row
 for i, s in enumerate(exp['sections']):
     ws = wb[names[i + 1]]
@@ -80,14 +80,14 @@ for i, s in enumerate(exp['sections']):
     check(f'{names[i+1]} 小計=SUM', sub[0].value == '小　計' and sub[5].value == f'=SUM(F{first}:F{last})', [c.value for c in sub])
     m = f0[hr0 + 1 + i]
     ref = "'" + names[i + 1].replace("'", "''") + "'"
-    check(f'面單 {s["cat"]} 帶入分頁小計', m[1].value == s['cat'] and m[4].value == f'={ref}!F{last + 1}' and m[5].value == f'=D{hr0+1+i}*E{hr0+1+i}', [c.value for c in m])
+    check(f'總表 {s["cat"]} 帶入分頁小計', m[1].value == s['cat'] and m[4].value == f'={ref}!F{last + 1}' and m[5].value == f'=D{hr0+1+i}*E{hr0+1+i}', [c.value for c in m])
 last0 = hr0 + len(exp['sections'])
 tot = find_row(f0, '合　計'); tax = find_row(f0, '營業稅5%'); grand = find_row(f0, '總　金　額')
-check('面單合計=SUM、稅=ROUND 5%、總金額=合計+稅',
+check('總表合計=SUM、稅=ROUND 5%、總金額=合計+稅',
       tot[5].value == f'=SUM(F{hr0+1}:F{last0})' and tax[5].value == f'=ROUND(F{tot[0].row}*5%,0)' and grand[5].value == f'=F{tot[0].row}+F{tax[0].row}',
       (tot[5].value, tax[5].value, grand[5].value))
 allvals = ' '.join(str(c.value) for ws in wb for r in ws.iter_rows() for c in r if c.value is not None)
-check('詢價單不含我們的管理費等自家費用', '監工管理費' not in allvals and '清潔' not in allvals.split('面單')[0])
+check('詢價單不含我們的管理費等自家費用', '監工管理費' not in allvals and '清潔' not in allvals.split('總表')[0])
 
 wb = openpyxl.load_workbook(os.path.join(out, 'inquiry-blank.xlsx'))
 for name in wb.sheetnames[1:]:

@@ -1,5 +1,5 @@
 // QUOTATION EXCEL (claude/quotation-excel-inquiry): 「匯出 Excel」改成跟列印 PDF 同樣的版面（字級、框線、底色、
-// 紅色標題、備註），並新增「詢價 Excel」：面單＋每個大項一個分頁，單價清空，複價／小計／面單總計都是公式，
+// 紅色標題、備註），並新增「詢價 Excel」：總表＋每個大項一個分頁，單價清空，複價／小計／總表總計都是公式，
 // 讓工班填單價就自動加總。用 ExcelJS（按下按鈕時才下載）才能寫出樣式與公式；舊的 SheetJS 版 exportToExcel
 // 留在 output.js 不動，這裡覆寫同名函式。金額數字與 PDF 用同一套算法（Math.round 單價、Math.round 數量×單價）。
 
@@ -283,16 +283,16 @@ window.exportToExcel = async function exportToExcel(){
   await xlSave(wb, '宇德報價單_' + (P.name || '新工程') + '_' + P.date + '.xlsx');
 };
 
-// ── 詢價 Excel：面單＋每個大項一個分頁，單價空白，公式自動加總 ──
+// ── 詢價 Excel：總表＋每個大項一個分頁，單價空白，公式自動加總 ──
 async function exportInquiryExcel(){
   const st = await xlStart(); if (!st) return;
   const { wb, logoId, P } = st;
   const sections = Object.entries(getSections());
   const metaLine = (P.name ? '工程名稱：' + P.name : '') + (P.client ? '　業主：' + P.client : '') + (P.addr ? '　工程地址：' + P.addr : '');
-  const used = new Set(['面單']);
+  const used = new Set(['總表']);
 
-  // 面單先建立（第一個分頁），內容等各分頁的小計位置確定後再填
-  const ws0 = xlNewSheet(wb, '面單');
+  // 總表先建立（第一個分頁），內容等各分頁的小計位置確定後再填
+  const ws0 = xlNewSheet(wb, '總表');
   const sheetInfo = [];
   sections.forEach(([cat, items], s) => {
     const n = NUM_ZH[s] || String(s + 1);

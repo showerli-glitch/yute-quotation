@@ -3,7 +3,7 @@
 // service worker with the narrower /ops/ scope) is never affected. Same strategy as ops/sw.js: same-origin
 // files network-first and always revalidated, the cache only as the offline fallback; versioned third-party
 // libraries cache-first; Google login, Drive and Firebase never touched.
-const SW_VERSION = '2026-12-08.1';
+const SW_VERSION = '2026-12-08.2';
 const CACHE = 'quotation-shell-' + SW_VERSION;
 const SHELL = [
   './',
