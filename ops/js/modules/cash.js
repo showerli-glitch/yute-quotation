@@ -1171,6 +1171,7 @@ function cashRender() {
     </div>
     ${cashCoopSectionHtml()}
     <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;margin-bottom:16px">
+      <div style="padding:8px 12px;margin-bottom:10px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);font-size:12px;color:var(--text2);line-height:1.6">「未領分潤」的應分＝<b>個案全部收完、付完之後</b>的預估分潤（有填預估的個案算入還可收、還要付；沒填的把已開發票未收算成收入；取消「列入」的個案不算）。淨利潤儀表的分潤只算到<b>今天實際已收、已付</b>，所以兩邊數字會不同。</div>
       ${(() => { const v = r; return cashLinesTable(v.lines.filter(l => l.side === 'asset'), '銀行餘額＋還沒收的（＋）', v.assets, 'var(--success)') + cashLinesTable(v.lines.filter(l => l.side === 'liability'), '還沒付的（－）', v.liabilities, 'var(--error)'); })()}
     </div>
     <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;margin-bottom:16px">

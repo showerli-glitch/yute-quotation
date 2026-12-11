@@ -411,6 +411,8 @@
   #ps-container div[style*="overflow:hidden"]:not([style*="line-clamp"]){overflow-x:auto!important;overflow-y:hidden!important;-webkit-overflow-scrolling:touch;max-width:100%}
   #ps-container div[style*="min-width:480px"]{min-width:0!important;max-width:100%}
   #ps-container th{white-space:nowrap}
+  /* 金額欄不換行：負號不能被擠到上一行，看起來像正數。 */
+  #ps-container td[style*="DM Mono"]{white-space:nowrap}
   #ps-container tbody td:first-child{min-width:7em}
   /* 左右滑的時候，表格標題和第一欄（個案名稱／人員）固定在左邊，才知道每一列是誰 */
   #ps-container div[style*="overflow:hidden"] > div[style*="background:var(--surface2)"]{position:sticky;left:0}

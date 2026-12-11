@@ -732,6 +732,21 @@ const psLayout = await page.evaluate(() => {
 });
 check('淨利潤手機版（照成本控制表）：上方 2×2 數字卡 → 個案淨利表（每案一列、合計＝各案加總、可左右滑）→ 最下面每人尚可領取', JSON.stringify(psLayout.kpi) === JSON.stringify(['稅後個案淨利', '公司開銷', '預留營所稅', '公司保留']) && psLayout.head[0] === '個案' && psLayout.head[1] === '稅後淨利' && psLayout.head.includes('彭俞豪') && psLayout.body === psLayout.expectBody && psLayout.footNet === psLayout.expectNet && psLayout.order.indexOf('m-ps-cases') > psLayout.order.indexOf('m-ps-total') && psLayout.order.indexOf('m-ps-people') > psLayout.order.indexOf('m-ps-cases') && psLayout.scrolls && psLayout.pageOverflow <= 0, psLayout);
 await page.click('#page-mprofitshare .m-submit.alt');
+await page.waitForTimeout(300);
+const overClaim = await page.evaluate(() => {
+  // 造一個領超過的人（第 3 列 −269,400），重畫電腦版表格後檢查，最後還原。
+  const orig = window.psComputeData;
+  window.psComputeData = () => { const x = orig(); x.rows = x.rows.map((r, i) => i === x.rows.length - 1 ? { ...r, unpaid: -269400 } : r); return x; };
+  renderProfitShare();
+  const d = psComputeData();
+  const fmt = n => { const r = Math.round(Number(n) || 0); return (r < 0 ? '-' : '') + '$' + Math.abs(r).toLocaleString('zh-TW'); };
+  const cells = [...document.querySelectorAll('#ps-container td')].map(td => ({ text: td.textContent.trim(), ws: getComputedStyle(td).whiteSpace, lines: Math.round(td.getBoundingClientRect().height / parseFloat(getComputedStyle(td).lineHeight || 16)), mono: (td.getAttribute('style') || '').includes('DM Mono') }));
+  const neg = d.rows.filter(r => r.unpaid < -0.5).map(r => ({ name: r.name, want: '已多領 ' + fmt(-r.unpaid), shown: cells.some(c => c.text === '已多領 ' + fmt(-r.unpaid)), bareNeg: cells.some(c => c.text === fmt(r.unpaid)) }));
+  const wrapping = cells.filter(c => c.mono && c.ws !== 'nowrap').length;
+  window.psComputeData = orig; renderProfitShare();
+  return { neg, wrapping };
+});
+check('淨利潤電腦版（手機開）：領超過的人「尚可領取」欄寫「已多領 $金額」（不出現負號）、金額欄都不換行', overClaim.neg.length === 1 && overClaim.neg.every(n => n.shown && !n.bareNeg) && overClaim.wrapping === 0, overClaim);
 check('「看完整儀表」開啟原本的淨利潤儀表', (await page.evaluate(() => currentPage)) === 'profitshare');
 await page.setViewportSize({ width: 1440, height: 900 });
 await page.evaluate(() => navTo('payable', document.getElementById('nav-payable')));

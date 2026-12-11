@@ -25,7 +25,7 @@ const probe = page => page.evaluate(() => {
   renderProfitShare();
   const html = document.getElementById('ps-container').innerHTML;
   mobileOpenProfitShare();
-  const sub = [...document.querySelectorAll('#page-mprofitshare *')].map(e => e.childElementCount ? '' : e.textContent).find(t => /個月公司開銷/.test(t)) || '';
+  const sub = [...document.querySelectorAll('#page-mprofitshare *')].map(e => e.childElementCount ? '' : e.textContent).find(t => /公司開銷 \d+ 個月/.test(t)) || '';
   return { now: currentMonthKey(), before, after, available, htmlHas2029: html.includes('2029'), sub };
 });
 
@@ -37,7 +37,7 @@ check('可選的開銷月份最多到當月 2026-12', r.now === '2026-12' && r.a
 check('之後月份（2027-01、2027-03、2029-06）的攤提不算進這次的公司開銷，合計淨利不變', r.after.oh === r.before.oh && r.after.net === r.before.net && r.after.months.every(m => m <= '2026-12'), { before: r.before.oh, after: r.after.oh, months: r.after.months });
 check('月份範圍字樣不會出現 2027 以後', !/20(2[7-9])/.test(r.after.claim) && !r.htmlHas2029, r.after.claim);
 check('彭／連的薪資扣抵與備註月份不受影響、不寫到 2029', r.after.rows.filter(x => x.p === 'peng' || x.p === 'lien').every((x, i) => x.salary === r.before.rows.find(y => y.p === x.p).salary && !/2029/.test(x.note)), r.after.rows);
-check('手機淨利潤摘要的「N 個月公司開銷」只數到當月', r.sub.includes(`${r.after.months.length} 個月公司開銷`), { sub: r.sub, months: r.after.months.length });
+check('手機淨利潤摘要的「公司開銷 N 個月」只數到當月', r.sub.includes(`公司開銷 ${r.after.months.length} 個月`), { sub: r.sub, months: r.after.months.length });
 await ctx.close();
 
 // 時間到了 2027-03：2027-01、2027-03 的攤提才算進來，2029-06 仍然不算。

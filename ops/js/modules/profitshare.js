@@ -607,10 +607,10 @@ function renderProfitShare() {
   const personRowsHtml = visibleRows.map(r => `
     <tr style="border-bottom:1px solid var(--border)">
       <td style="padding:8px 14px;font-size:12px;font-weight:600">${r.name}</td>
-      <td style="padding:8px 14px;text-align:right;font-family:'DM Mono',monospace;font-size:12px;font-weight:700;color:${r.net < 0 ? 'var(--error)' : 'var(--success)'}">${fmt(r.net)}</td>
-      <td style="padding:8px 14px;text-align:right;font-family:'DM Mono',monospace;font-size:12px">${(r.salary||r.bonus) ? fmt(r.salary + r.bonus) : '—'}</td>
-      <td style="padding:8px 14px;text-align:right;font-family:'DM Mono',monospace;font-size:12px;color:${r.adjustment?'var(--error)':'var(--text3)'}">${r.adjustment ? fmt(-r.adjustment) : '—'}</td>
-      <td style="padding:8px 14px;text-align:right;font-family:'DM Mono',monospace;font-size:12px;font-weight:700;${r.unpaid ? 'color:var(--warning)' : ''}">${fmt(r.unpaid)}</td>
+      <td style="padding:8px 14px;text-align:right;white-space:nowrap;font-family:'DM Mono',monospace;font-size:12px;font-weight:700;color:${r.net < 0 ? 'var(--error)' : 'var(--success)'}">${fmt(r.net)}</td>
+      <td style="padding:8px 14px;text-align:right;white-space:nowrap;font-family:'DM Mono',monospace;font-size:12px">${(r.salary||r.bonus) ? fmt(r.salary + r.bonus) : '—'}</td>
+      <td style="padding:8px 14px;text-align:right;white-space:nowrap;font-family:'DM Mono',monospace;font-size:12px;color:${r.adjustment?'var(--error)':'var(--text3)'}">${r.adjustment ? fmt(-r.adjustment) : '—'}</td>
+      <td style="padding:8px 14px;text-align:right;white-space:nowrap;font-family:'DM Mono',monospace;font-size:12px;font-weight:700;${r.unpaid < -0.5 ? 'color:var(--error)' : r.unpaid > 0.5 ? 'color:var(--warning)' : ''}">${r.unpaid < -0.5 ? `<span style="font-family:inherit;font-size:11px;font-weight:600">已多領</span> ${fmt(-r.unpaid)}` : fmt(r.unpaid)}</td>
       <td style="padding:8px 14px;font-size:11px;color:var(--text3)">${r.note || ''}</td>
     </tr>`).join('');
 
