@@ -80,9 +80,20 @@ const cmp = await page.evaluate(E => {
   const excludedRow = d && d.main.find(x => x.code === E);
   const ps = psComputeData();
   const box = document.getElementById('cash-share-compare');
-  return { has: !!d && !!box && !!box.querySelector('details'), totals: d ? d.totals.map(t => ({ name: t.name, cash: money(t.cashNet), line: lines[t.name], ps: Math.round(t.psNet), psRow: Math.round(ps.caseRows.reduce((s, c) => s + c.caseNet * (Number(c.ratios?.[t.person]) || 0), 0)) })) : [], excludedReason: excludedRow?.reason || '', sum: d ? d.totals.every((t, i) => Math.abs(t.psNet + d.main.reduce((s, x) => s + x.diffs[i], 0) + d.ohDiffs[i] - t.cashNet) < 1) : false };
+  return { has: !!d && !!box && !!box.querySelector('details'), totals: d ? d.totals.map(t => ({ name: t.name, cash: money(t.cashNet), line: lines[t.name], ps: Math.round(t.psNet), psRow: Math.round(ps.caseRows.reduce((s, c) => s + c.caseNet * (Number(c.ratios?.[t.person]) || 0), 0)) })) : [], excludedReason: excludedRow?.reason || '', sum: d ? d.totals.every((t, i) => Math.abs(t.psNet + d.main.reduce((s, x) => s + x.diffs[i], 0) + d.ohDiffs[i] + t.otherDiff - t.cashNet) < 1) : false,
+    psRows: d ? d.totals.every(t => Math.abs(t.psNet - (ps.rows.find(r => r.person === t.person)?.net || 0)) < 1) : false };
 }, E);
-check('資金試算逐案對照：每個人「淨利潤儀表的分潤＋各案差額＝資金試算的應分」，應分跟「未領分潤」那行一致；取消列入的新店新案寫「取消「列入」」', cmp.has && cmp.sum && cmp.totals.length > 0 && cmp.totals.every(t => t.line && t.cash === t.line && t.ps === t.psRow) && cmp.excludedReason.startsWith('取消「列入」'), cmp);
+check('資金試算逐案對照：每個人「淨利潤儀表的分潤＋各案差額＝資金試算的應分」，應分跟「未領分潤」那行一致；取消列入的新店新案寫「取消「列入」」', cmp.has && cmp.sum && cmp.totals.length > 0 && cmp.psRows && cmp.totals.every(t => t.line && t.cash === t.line) && cmp.excludedReason.startsWith('取消「列入」'), cmp);
+const unpaidReason = await page.evaluate(() => {
+  // 找一個列入、沒填預估、沒有已開票未收的個案，掛一筆已核准未付的工程款，看對照表怎麼寫。
+  const c = cashOpenCases().find(c => !cashEstimateExcluded(c.code) && !cashCaseEstimate(c, cashCaseActuals(c)) && !(cashCaseAsIs(c, cashCaseActuals(c)).remainingRevenue > 0.5));
+  if (!c) return { skipped: true };
+  const row = { id: pyNextId++, case: c.code, vendor: 'QA未付廠商', summary: 'QA未付工程款', amount: 120000, status: 'approved', wantDate: '2026-12-20' };
+  PAYABLES.push(row);
+  try { const d = cashShareCompare(); const x = d && d.main.find(m => m.code === c.code); return { name: c.name, reason: x?.reason || '', inOh: !!(d && d.oh.find(m => m.code === c.code)) }; }
+  finally { PAYABLES.splice(PAYABLES.indexOf(row), 1); }
+});
+check('資金試算逐案對照：已記還沒付的成本寫成差額原因（不歸到「開銷分攤」）', unpaidReason.skipped || (unpaidReason.reason.includes('已記還沒付的成本 $120,000') && !unpaidReason.inOh), unpaidReason);
 check('有留修改紀錄', await page.evaluate(() => AUDIT_LOGS[0].targetType === 'cashSettings' && AUDIT_LOGS[0].targetLabel.includes('排除預估：QA新店新案')));
 
 // 排除中也可以先填預估，填了還是排除；重新勾選才用

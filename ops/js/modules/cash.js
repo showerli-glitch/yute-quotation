@@ -1075,20 +1075,30 @@ function cashShareCompare() {
     const p = P[x.c.code];
     const c = x.excluded ? null : C[x.c.code];
     const diffs = people.map(m => share(c, m.person) - share(p, m.person));
-    const rev = Number(x.e?.remainingRevenue) || 0, cost = Number(x.e?.remainingCost) || 0;
+    // 跟 cashEstimateRun 一樣：還可收當成已收；還要付＋已記未付當成已付。
+    const rev = Number(x.e?.remainingRevenue) || 0, cost = Number(x.e?.remainingCost) || 0, unpaid = x.excluded ? 0 : Number(x.a?.unpaidCost) || 0;
+    const parts = [];
+    if (rev > 0.5) parts.push(x.filled ? `還可收 ${cashMoney(rev)}` : `已開發票未收 ${cashMoney(rev)} 算成收入`);
+    if (cost > 0.5) parts.push(`還要付 ${cashMoney(cost)}`);
+    if (unpaid > 0.5) parts.push(`已記還沒付的成本 ${cashMoney(unpaid)} 算成已付`);
     let reason, kind;
     if (x.excluded) { reason = '取消「列入」，資金試算不算這案的分潤'; kind = 'main'; }
-    else if (x.filled && (rev > 0.5 || cost > 0.5)) { reason = `有填預估：${rev > 0.5 ? `還可收 ${cashMoney(rev)}` : ''}${rev > 0.5 && cost > 0.5 ? '、' : ''}${cost > 0.5 ? `還要付 ${cashMoney(cost)}` : ''}`; kind = 'main'; }
-    else if (!x.filled && rev > 0.5) { reason = `沒填預估，已開發票未收 ${cashMoney(rev)} 算成收入`; kind = 'main'; }
+    else if (parts.length) { reason = (x.filled ? '有填預估：' : '沒填預估：') + parts.join('、'); kind = 'main'; }
     else { reason = '公司開銷照毛利分攤，其他個案毛利變動，這案分到的開銷跟著變'; kind = 'oh'; }
     return { name: x.c.name, code: x.c.code, reason, kind, psNet: p ? p.caseNet : 0, cashNet: c ? c.caseNet : 0, diffs };
   }).filter(x => x.diffs.some(d => Math.abs(d) > 0.5));
   const size = x => x.diffs.reduce((t, d) => t + Math.abs(d), 0);
   const main = cases.filter(x => x.kind === 'main').sort((a, b) => size(b) - size(a));
   const oh = cases.filter(x => x.kind === 'oh');
+  // 合計跟兩邊實際顯示的數字一致：淨利潤儀表用每人分潤（含沒分攤到個案的公司開銷）；資金試算跟「未領分潤」一樣，
+  // 沒有排除個案時用每人分潤，有排除時只加列入個案的分潤。對不上個案的差額另列一行。
+  const complete = !open.some(x => x.excluded);
   const totals = people.map((m, i) => {
-    const psNet = ps.caseRows.reduce((t, c) => t + share(c, m.person), 0);
-    return { ...m, psNet, cashNet: psNet + cases.reduce((t, x) => t + x.diffs[i], 0) };
+    const psNet = Number(ps.rows.find(r => r.person === m.person)?.net) || 0;
+    const cashNet = complete ? Number(run.rows.find(r => r.person === m.person)?.net) || 0
+      : open.filter(x => !x.excluded).reduce((t, x) => t + share(C[x.c.code], m.person), 0);
+    const caseDiff = cases.reduce((t, x) => t + x.diffs[i], 0);
+    return { ...m, psNet, cashNet, otherDiff: cashNet - psNet - caseDiff };
   });
   return { people, totals, main, oh, ohDiffs: people.map((m, i) => oh.reduce((t, x) => t + x.diffs[i], 0)) };
 }
@@ -1104,7 +1114,8 @@ function cashShareCompareHtml() {
   const plain = v => `<td style="${td};text-align:right;white-space:nowrap;font-family:'DM Mono',monospace">${cashMoney(v)}</td>`;
   const head = `<tr>${['個案', '差在哪裡', ...d.people.map(m => cashEsc(m.name))].map((h, i) => `<th style="padding:6px 10px;font-size:11px;color:var(--text3);text-align:${i > 1 ? 'right' : 'left'};white-space:nowrap">${h}</th>`).join('')}</tr>`;
   const rows = d.main.map(x => `<tr><td style="${td};font-weight:600">${cashEsc(x.name)}</td><td style="${td};color:var(--text2)">${cashEsc(x.reason)}<div style="color:var(--text3);font-size:11px">個案淨利：淨利潤儀表 ${cashMoney(x.psNet)} → 資金試算 ${cashMoney(x.cashNet)}</div></td>${x.diffs.map(num).join('')}</tr>`).join('')
-    + (d.oh.length ? `<tr><td style="${td};font-weight:600">其他 ${d.oh.length} 案</td><td style="${td};color:var(--text2)">公司開銷照毛利分攤，上面幾案毛利變動，這些案分到的開銷跟著變</td>${d.ohDiffs.map(num).join('')}</tr>` : '');
+    + (d.oh.length ? `<tr><td style="${td};font-weight:600">其他 ${d.oh.length} 案</td><td style="${td};color:var(--text2)">公司開銷照毛利分攤，上面幾案毛利變動，這些案分到的開銷跟著變</td>${d.ohDiffs.map(num).join('')}</tr>` : '')
+    + (d.totals.some(t => Math.abs(t.otherDiff) > 0.5) ? `<tr><td style="${td};font-weight:600">沒分攤到個案的開銷</td><td style="${td};color:var(--text2)">個案都沒有毛利可分攤時，公司開銷直接從每個人的分潤扣，兩邊扣的不一樣</td>${d.totals.map(t => num(t.otherDiff)).join('')}</tr>` : '');
   const foot = `<tr style="background:var(--surface)"><td style="${td};font-weight:700" colspan="2">淨利潤儀表的分潤（到今天）</td>${d.totals.map(t => plain(t.psNet)).join('')}</tr>`
     + `<tr style="background:var(--surface)"><td style="${td};font-weight:700" colspan="2">差額合計</td>${d.totals.map(t => num(t.cashNet - t.psNet)).join('')}</tr>`
     + `<tr style="background:var(--surface)"><td style="${td};font-weight:700" colspan="2">資金試算的應分（收完付完）</td>${d.totals.map(t => plain(t.cashNet)).join('')}</tr>`;
