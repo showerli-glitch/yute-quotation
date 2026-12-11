@@ -3,7 +3,8 @@
 // Setup (outside the repo):  mkdir /tmp/ops-smoke && cd /tmp/ops-smoke && npm i playwright-core
 // Run:  PLAYWRIGHT_CORE=/tmp/ops-smoke/node_modules/playwright-core/index.mjs \
 //         node scripts/smoke-profitshare.mjs <label> <rootDir> <port> <out.json>
-// Frozen clock (2026-10-06 14:00 Taipei). A fixture case and overhead month are added to the MOCK data
+// Frozen clock (2030-01-15 14:00 Taipei; was 2026-10-06 — moved so the isolated 2030-01 overhead month is not in the
+// future, since 淨利潤儀表 only counts overhead up to the current month since 2026-12-12). A fixture case and overhead month are added to the MOCK data
 // so one settlement can be re-derived independently:
 //   gross   = 500,000 − 200,000 − 30,000 − 525,000/1.05×0.05/2 = 257,500
 //   overhead (2030-01 only) = 10,000 fixed + 5,000 variable = 15,000 (single case → 100% share)
@@ -15,7 +16,7 @@ import { createHarness } from './smoke-lib.mjs';
 const [label, rootDir, portArg, outJson] = process.argv.slice(2);
 const H = await createHarness({ label, rootDir, port: Number(portArg) });
 const { check, newContext, openApp, waitReady, waitSynced, lastToast, clearToasts, visible, nav, counts } = H;
-const NOW = new Date('2026-10-06T14:00:00+08:00');
+const NOW = new Date('2030-01-15T14:00:00+08:00');
 const QA = 'YT-QA-2026-009';
 const OHM = '2030-01';
 const RATIOS = { shower: 0.6, peng: 0.2, lien: 0.2 };
@@ -83,7 +84,7 @@ confirmAnswer = true;
 await page.evaluate(() => psRunSettlement());
 const settled = await page.evaluate(({ QA, OHM }) => { const s = PROFIT_SETTLEMENTS[PROFIT_SETTLEMENTS.length - 1]; const gen = PAYABLES.filter(p => (s.generatedPayableIds || []).includes(p.id)); const c = CASES.find(x => x.code === QA); return { id: s.id, date: s.date, cases: s.cases.map(x => x.code), grandNet: s.grandNet, persons: s.persons.map(p => [p.person, p.unpaid]), gen: gen.map(p => ({ person: p.profitPerson, amount: p.amount, type: p.paymentType, status: p.status, locked: p.systemLocked })), caseState: { psSettled: c.psSettled, status: c.status, through: c.psSettledThrough }, ohSettled: !!OVERHEAD[OHM].settled, audit: AUDIT_LOGS[0]?.action + '/' + AUDIT_LOGS[0]?.targetType, toast: window.__toasts[window.__toasts.length - 1] }; }, { QA, OHM });
 const exGen = exRows.filter(e => e.unpaid > 0.5).map(e => ({ person: e.p, amount: Math.round(e.unpaid) }));
-check('結算：紀錄、案件與開銷月份鎖定、寫審計', settled.cases.join() === QA && close(settled.grandNet, exNet) && settled.date === '2026-10-06' && settled.caseState.psSettled && settled.caseState.status === '結案' && settled.caseState.through === '2026-10-06' && settled.ohSettled && settled.audit === 'settle/profitSettlement', settled);
+check('結算：紀錄、案件與開銷月份鎖定、寫審計', settled.cases.join() === QA && close(settled.grandNet, exNet) && settled.date === '2030-01-15' && settled.caseState.psSettled && settled.caseState.status === '結案' && settled.caseState.through === '2030-01-15' && settled.ohSettled && settled.audit === 'settle/profitSettlement', settled);
 check('結算：產生的分潤應付款金額＝獨立計算的未領金額', JSON.stringify(settled.gen.map(g => [g.person, g.amount]).sort()) === JSON.stringify(exGen.map(g => [g.person, g.amount]).sort()) && settled.gen.every(g => g.type === 'profit_settlement' && g.status === 'approved' && g.locked), { gen: settled.gen, exGen });
 check('結算後測試案件不再列入可結算、2030-01 不再可選', await page.evaluate(({ QA, OHM }) => !psIsProfitSettlementCase(CASES.find(c => c.code === QA)) && !psAvailableOverheadMonths().includes(OHM), { QA, OHM }));
 
