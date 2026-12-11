@@ -1054,6 +1054,63 @@ function cashCoopSectionHtml() {
     </div></div>`;
 }
 
+// 「未領分潤」跟淨利潤儀表為什麼不同：逐個案對照。淨利潤儀表＝到今天實際已收、已付；資金試算＝收完付完後的預估。
+function cashShareCompare() {
+  if (typeof psComputeData !== 'function') return null;
+  const ps = psComputeData();
+  const open = cashOpenCases().map(c => {
+    const a = cashCaseActuals(c);
+    const excluded = cashEstimateExcluded(c.code);
+    const filled = excluded ? null : cashCaseEstimate(c, a);
+    return { c, a, excluded, filled, e: excluded ? null : (filled || cashCaseAsIs(c, a)) };
+  });
+  const run = cashEstimateRun(open.filter(x => x.e));
+  if (!run) return null;
+  const people = ps.rows.filter(r => r.person !== 'shower' && ps.caseRows.some(c => Number(c.ratios?.[r.person]) > 0)).map(r => ({ person: r.person, name: r.name }));
+  if (!people.length) return null;
+  const P = Object.fromEntries(ps.caseRows.map(c => [c.code, c]));
+  const C = Object.fromEntries(run.caseRows.map(c => [c.code, c]));
+  const share = (row, person) => row ? (Number(row.caseNet) || 0) * (Number(row.ratios?.[person]) || 0) : 0;
+  const cases = open.map(x => {
+    const p = P[x.c.code];
+    const c = x.excluded ? null : C[x.c.code];
+    const diffs = people.map(m => share(c, m.person) - share(p, m.person));
+    const rev = Number(x.e?.remainingRevenue) || 0, cost = Number(x.e?.remainingCost) || 0;
+    let reason, kind;
+    if (x.excluded) { reason = '取消「列入」，資金試算不算這案的分潤'; kind = 'main'; }
+    else if (x.filled && (rev > 0.5 || cost > 0.5)) { reason = `有填預估：${rev > 0.5 ? `還可收 ${cashMoney(rev)}` : ''}${rev > 0.5 && cost > 0.5 ? '、' : ''}${cost > 0.5 ? `還要付 ${cashMoney(cost)}` : ''}`; kind = 'main'; }
+    else if (!x.filled && rev > 0.5) { reason = `沒填預估，已開發票未收 ${cashMoney(rev)} 算成收入`; kind = 'main'; }
+    else { reason = '公司開銷照毛利分攤，其他個案毛利變動，這案分到的開銷跟著變'; kind = 'oh'; }
+    return { name: x.c.name, code: x.c.code, reason, kind, psNet: p ? p.caseNet : 0, cashNet: c ? c.caseNet : 0, diffs };
+  }).filter(x => x.diffs.some(d => Math.abs(d) > 0.5));
+  const size = x => x.diffs.reduce((t, d) => t + Math.abs(d), 0);
+  const main = cases.filter(x => x.kind === 'main').sort((a, b) => size(b) - size(a));
+  const oh = cases.filter(x => x.kind === 'oh');
+  const totals = people.map((m, i) => {
+    const psNet = ps.caseRows.reduce((t, c) => t + share(c, m.person), 0);
+    return { ...m, psNet, cashNet: psNet + cases.reduce((t, x) => t + x.diffs[i], 0) };
+  });
+  return { people, totals, main, oh, ohDiffs: people.map((m, i) => oh.reduce((t, x) => t + x.diffs[i], 0)) };
+}
+
+function cashShareCompareHtml() {
+  const note = `<div style="padding:8px 12px;font-size:12px;color:var(--text2);line-height:1.6">下面「未領分潤」的應分＝<b>個案全部收完、付完之後</b>的預估分潤：有填預估的個案算入還可收、還要付；沒填的把已開發票未收算成收入；取消「列入」的個案不算。淨利潤儀表的分潤只算到<b>今天實際已收、已付</b>，所以兩邊數字會不同。</div>`;
+  let d = null;
+  try { d = cashShareCompare(); } catch (e) { console.warn('cashShareCompare failed', e); }
+  const wrap = inner => `<div id="cash-share-compare" style="border:1px solid var(--border);border-radius:8px;background:var(--surface2);margin-bottom:16px">${inner}</div>`;
+  if (!d) return wrap(note);
+  const td = 'padding:6px 10px;border-top:1px solid var(--border);font-size:12px';
+  const num = v => `<td style="${td};text-align:right;white-space:nowrap;font-family:'DM Mono',monospace;color:${v < -0.5 ? 'var(--error)' : v > 0.5 ? 'var(--success)' : 'var(--text3)'}">${v > 0.5 ? '+' : ''}${cashMoney(v)}</td>`;
+  const plain = v => `<td style="${td};text-align:right;white-space:nowrap;font-family:'DM Mono',monospace">${cashMoney(v)}</td>`;
+  const head = `<tr>${['個案', '差在哪裡', ...d.people.map(m => cashEsc(m.name))].map((h, i) => `<th style="padding:6px 10px;font-size:11px;color:var(--text3);text-align:${i > 1 ? 'right' : 'left'};white-space:nowrap">${h}</th>`).join('')}</tr>`;
+  const rows = d.main.map(x => `<tr><td style="${td};font-weight:600">${cashEsc(x.name)}</td><td style="${td};color:var(--text2)">${cashEsc(x.reason)}<div style="color:var(--text3);font-size:11px">個案淨利：淨利潤儀表 ${cashMoney(x.psNet)} → 資金試算 ${cashMoney(x.cashNet)}</div></td>${x.diffs.map(num).join('')}</tr>`).join('')
+    + (d.oh.length ? `<tr><td style="${td};font-weight:600">其他 ${d.oh.length} 案</td><td style="${td};color:var(--text2)">公司開銷照毛利分攤，上面幾案毛利變動，這些案分到的開銷跟著變</td>${d.ohDiffs.map(num).join('')}</tr>` : '');
+  const foot = `<tr style="background:var(--surface)"><td style="${td};font-weight:700" colspan="2">淨利潤儀表的分潤（到今天）</td>${d.totals.map(t => plain(t.psNet)).join('')}</tr>`
+    + `<tr style="background:var(--surface)"><td style="${td};font-weight:700" colspan="2">差額合計</td>${d.totals.map(t => num(t.cashNet - t.psNet)).join('')}</tr>`
+    + `<tr style="background:var(--surface)"><td style="${td};font-weight:700" colspan="2">資金試算的應分（收完付完）</td>${d.totals.map(t => plain(t.cashNet)).join('')}</tr>`;
+  return wrap(`${note}<details style="border-top:1px solid var(--border)"><summary style="padding:8px 12px;font-size:12px;font-weight:600;cursor:pointer">逐個案對照：為什麼跟淨利潤儀表不同</summary><div style="overflow-x:auto;background:var(--surface)"><table style="width:100%;border-collapse:collapse">${head}${rows}${foot}</table></div></details>`);
+}
+
 function cashRender() {
   const container = document.getElementById('cash-container');
   if (!container) return;
@@ -1170,8 +1227,8 @@ function cashRender() {
       ${kpi('與上次結算差額', diff == null ? '—' : cashMoney(diff), last ? `上次結算 ${cashEsc(last.date)} 自有資金 ${cashMoney(last.own)}（2026-11-30 前的結算是舊算法）` : '結算過一次後才有比較', diff == null ? 'var(--text3)' : diff < 0 ? 'var(--error)' : 'var(--success)')}
     </div>
     ${cashCoopSectionHtml()}
+    ${cashShareCompareHtml()}
     <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;margin-bottom:16px">
-      <div style="padding:8px 12px;margin-bottom:10px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);font-size:12px;color:var(--text2);line-height:1.6">「未領分潤」的應分＝<b>個案全部收完、付完之後</b>的預估分潤（有填預估的個案算入還可收、還要付；沒填的把已開發票未收算成收入；取消「列入」的個案不算）。淨利潤儀表的分潤只算到<b>今天實際已收、已付</b>，所以兩邊數字會不同。</div>
       ${(() => { const v = r; return cashLinesTable(v.lines.filter(l => l.side === 'asset'), '銀行餘額＋還沒收的（＋）', v.assets, 'var(--success)') + cashLinesTable(v.lines.filter(l => l.side === 'liability'), '還沒付的（－）', v.liabilities, 'var(--error)'); })()}
     </div>
     <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;margin-bottom:16px">

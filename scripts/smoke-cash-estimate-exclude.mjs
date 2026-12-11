@@ -71,6 +71,18 @@ const over = await page.evaluate(() => {
   return line ? { label: line.label, amount: line.amount, detail: line.detail } : null;
 });
 check('連星羽已領超過應分：照實列負數「連星羽 分潤已領超過」，說明是「應分 − 已領薪資 − 已領分潤款 ＝ 已領超過」', !!over && over.label === '連星羽 分潤已領超過' && over.amount < 0 && over.detail.includes(`已領超過 ${'$' + (-over.amount).toLocaleString('zh-TW')}`) && over.detail.startsWith('應分 '), over);
+const cmp = await page.evaluate(E => {
+  cashRender();
+  const d = cashShareCompare();
+  const r = cashCompute();
+  const money = v => (v < 0 ? '-$' : '$') + Math.abs(Math.round(v)).toLocaleString('zh-TW');
+  const lines = Object.fromEntries(r.estimate.lines.filter(l => l.group === '未領分潤' || /分潤(還沒付|已領超過)$/.test(l.label)).map(l => [l.label.split(' ')[0], (l.detail.match(/^應分 (-?\$[\d,]+)/) || [])[1]]));
+  const excludedRow = d && d.main.find(x => x.code === E);
+  const ps = psComputeData();
+  const box = document.getElementById('cash-share-compare');
+  return { has: !!d && !!box && !!box.querySelector('details'), totals: d ? d.totals.map(t => ({ name: t.name, cash: money(t.cashNet), line: lines[t.name], ps: Math.round(t.psNet), psRow: Math.round(ps.caseRows.reduce((s, c) => s + c.caseNet * (Number(c.ratios?.[t.person]) || 0), 0)) })) : [], excludedReason: excludedRow?.reason || '', sum: d ? d.totals.every((t, i) => Math.abs(t.psNet + d.main.reduce((s, x) => s + x.diffs[i], 0) + d.ohDiffs[i] - t.cashNet) < 1) : false };
+}, E);
+check('資金試算逐案對照：每個人「淨利潤儀表的分潤＋各案差額＝資金試算的應分」，應分跟「未領分潤」那行一致；取消列入的新店新案寫「取消「列入」」', cmp.has && cmp.sum && cmp.totals.length > 0 && cmp.totals.every(t => t.line && t.cash === t.line && t.ps === t.psRow) && cmp.excludedReason.startsWith('取消「列入」'), cmp);
 check('有留修改紀錄', await page.evaluate(() => AUDIT_LOGS[0].targetType === 'cashSettings' && AUDIT_LOGS[0].targetLabel.includes('排除預估：QA新店新案')));
 
 // 排除中也可以先填預估，填了還是排除；重新勾選才用

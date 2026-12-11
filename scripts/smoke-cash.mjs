@@ -278,6 +278,11 @@ H.setScenario('C-pm(peng)');
 ctx = await newContext('peng@yutesign.com', { fixedTime: NOW });
 page = await openApp(ctx);
 const pengNav = await visible(page, '#nav-cash');
+check('選單順序：工程在財務上面；財務最後兩個是股東資金往來、資金試算', await page.evaluate(() => {
+  const ids = [...document.querySelectorAll('.sidebar-scroll > [id]')].map(e => e.id);
+  const fin = ids.slice(ids.indexOf('nav-sec-finance') + 1, ids.indexOf('nav-sec-test'));
+  return ids.indexOf('nav-sec-engineering') < ids.indexOf('nav-sec-finance') && fin.slice(-2).join() === 'nav-shareholder,nav-cash' && ids.indexOf('nav-contract') < ids.indexOf('nav-sec-finance');
+}));
 await page.evaluate(() => { window.__toasts = []; navTo('cash'); });
 const pengToast = await lastToast(page);
 const pengToasts = [];
