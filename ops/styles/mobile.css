@@ -388,3 +388,15 @@
   .modal-close{min-width:40px;min-height:40px}
   #page-payable .sticky-table-wrap, #page-receivable .sticky-table-wrap, #page-profit .sticky-table-wrap{overflow-x:auto}
 }
+/* 手機上的寬表格（2026-12-12）：淨利潤儀表的明細表外框原本 overflow:hidden，右邊的欄位被裁掉、也滑不動。
+   改成外框自己可以左右滑；表頭不換行，個案名稱欄保留基本寬度。薪資頁的三欄卡片在手機上改成一欄。 */
+@media(max-width:1023px){
+  #ps-container div[style*="overflow:hidden"]:not([style*="line-clamp"]){overflow-x:auto!important;overflow-y:hidden!important;-webkit-overflow-scrolling:touch;max-width:100%}
+  #ps-container div[style*="min-width:480px"]{min-width:0!important;max-width:100%}
+  #ps-container th{white-space:nowrap}
+  #ps-container tbody td:first-child{min-width:7em}
+  /* 左右滑的時候，表格標題和第一欄（個案名稱／人員）固定在左邊，才知道每一列是誰 */
+  #ps-container div[style*="overflow:hidden"] > div[style*="background:var(--surface2)"]{position:sticky;left:0}
+  #ps-container div[style*="overflow:hidden"] tr > :first-child{position:sticky;left:0;z-index:1;background:var(--surface);box-shadow:1px 0 0 var(--border)}
+  #page-payroll div[style*="grid-template-columns:1fr 1fr 1fr"]{grid-template-columns:1fr!important}
+}
