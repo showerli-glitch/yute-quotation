@@ -61,7 +61,8 @@ function irCalc(items, taxIncluded) {
 }
 
 function irNumText(n) {
-  return (Number(n) || 0).toLocaleString('zh-TW', { maximumFractionDigits: 4 });
+  // 顯示用：加千分位、小數全部保留（複製鈕另外用 String() 給完整數字，貼到 ezPay 才不會差）。
+  return (Number(n) || 0).toLocaleString('zh-TW', { maximumFractionDigits: 20 });
 }
 
 function irHasItems(r) {
@@ -78,7 +79,7 @@ function irFieldList(r) {
     r.items.forEach((it, i) => {
       const label = r.items.length > 1 ? '品項' + (i + 1) : '品項';
       out.push([label, `${it.name}（數量 ${irNumText(it.qty)}，單價 $${irNumText(it.price)} ${tag}，金額 ${irMoney(it.amount)}）`,
-        [['品名', it.name], ['數量', irNumText(it.qty).replace(/,/g, '')], ['單價', irNumText(it.price).replace(/,/g, '')]]]);
+        [['品名', it.name], ['數量', String(Number(it.qty) || 0)], ['單價', String(Number(it.price) || 0)]]]);
     });
     out.push(['單價', r.taxIncluded ? '含稅（ezPay 要勾「含稅」）' : '未稅（ezPay 不勾「含稅」）', []]);
     out.push(['銷售額', irMoney(r.untaxedAmount) + '（未稅）', [['複製', String(Math.round(r.untaxedAmount || 0))]]]);

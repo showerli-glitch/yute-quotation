@@ -96,6 +96,12 @@ const copied = await page.evaluate(async () => {
   return got;
 });
 check('按「單價」複製的是純數字（ezPay 可直接貼）', copied === '1000', copied);
+const precise = await page.evaluate(() => {
+  const r = { items: [{ name: '小數', qty: 100000, price: 1.23456, amount: 123456 }], taxIncluded: true, untaxedAmount: 117577, taxAmount: 5879, amount: 123456, buyerName: 'x', itemText: '小數' };
+  const row = irFieldList(r).find(x => x[0] === '品項');
+  return { text: row[1], copies: row[2] };
+});
+check('小數單價：複製鈕給完整數字（1.23456），顯示也不截位（Codex 審查）', precise.copies.find(c => c[0] === '單價')[1] === '1.23456' && precise.copies.find(c => c[0] === '數量')[1] === '100000' && precise.text.includes('1.23456'), precise);
 
 if (shotDir) {
   await page.evaluate(() => { irOpenRequestModal(); });
