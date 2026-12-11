@@ -110,6 +110,9 @@ function coopVisibleCases() {
   const originalShare = window.userHasProfitShareInCase;
   window.userHasProfitShareInCase = function (c, userId = currentUser?.id) {
     if (coopIsCase(c)) return coopUserIsPartnerOf(c, userId);
+    // 合作夥伴只看自己的合作案：就算以前在一般個案有分潤比例也不行。
+    const emp = userId ? EMPLOYEES.find(e => e.id === userId) : null;
+    if (emp && employeeAccessRole(emp) === 'partner') return false;
     return originalShare.apply(this, arguments);
   };
   const originalRestricted = window.canSeeRestrictedCase;
@@ -117,6 +120,14 @@ function coopVisibleCases() {
     if (coopIsCase(c) && coopUserIsPartnerOf(c)) return true;
     return originalRestricted.apply(this, arguments);
   };
+  // 合作案不走一般不分潤個案的結案視窗（那裡會把整案盈虧轉進股東往來，但合作案的錢不是宇德的）。
+  if (typeof window.sfIsNoSplitCase === 'function') {
+    const originalNoSplit = window.sfIsNoSplitCase;
+    window.sfIsNoSplitCase = function (c) {
+      if (coopIsCase(c)) return false;
+      return originalNoSplit.apply(this, arguments);
+    };
+  }
   const originalNavTo = window.navTo;
   window.navTo = function (page, el) {
     if (page !== 'coop') return originalNavTo.call(this, page, el);
@@ -297,7 +308,9 @@ function coopTaxHeldByCompany(today = localDateKey()) {
       // 營所稅照所得年度（發票年度）隔年 5/31 申報；過了就當已繳。舊紀錄沒有年度的才用轉帳日期。
       const year = String(t.year || t.date || '').slice(0, 4);
       const due = `${Number(year) + 1}-05-31`;
-      if (year && due >= today) rows.push({ c, t, label: `${c.name} 營所稅（${year}）`, due });
+      // 該年度營所稅已登錄繳納（稅務管理），國泰已經繳出去了，不再扣。
+      const paid = TAX_LIABILITIES.some(r => r.taxType === '營所稅' && r.status === 'paid' && String(r.period || '').startsWith(year));
+      if (year && due >= today && !paid) rows.push({ c, t, label: `${c.name} 營所稅（${year}）`, due });
     });
   });
   return rows;
@@ -503,12 +516,16 @@ function coopRecordTransfer(code, kind, period = '') {
   const t = { id: `ct${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, kind, period: kind === 'vat' ? period : '', amount, date, by: currentUser?.name || '' };
   if (year) t.year = year;
   if (kind === 'company') {
-    // 宇德那份＝公司收入：記成轉帳那個月的公司開銷負數，抵開銷。那個月已經結算過的，留到下次結算一起算。
-    const month = date.slice(0, 7);
+    // 宇德那份＝公司收入：記成轉帳那個月的公司開銷負數，抵開銷。
+    // 那個月已經分潤結算過的，記到結算後的第一個月份，下次結算才算得到。
+    let month = date.slice(0, 7);
+    const cutoff = typeof psSettlementCutoffMonth === 'function' ? psSettlementCutoffMonth() : '';
+    if (cutoff && month <= cutoff) {
+      const [cy, cm] = cutoff.split('-').map(Number);
+      month = cm === 12 ? `${cy + 1}-01` : `${cy}-${String(cm + 1).padStart(2, '0')}`;
+    }
     if (!OVERHEAD[month]) ohInitMonth(month);
-    const settled = !!OVERHEAD[month].settled;
-    const v = { id: ohVarNextId++, name: `合作案宇德分回：${c.name}`, amount: -amount, note: `${c.code}，${date} 從合作案專戶轉回國泰`, coopCase: c.code, coopTransferId: t.id };
-    if (settled) v.postClosePending = true;
+    const v = { id: ohVarNextId++, name: `合作案宇德分回：${c.name}`, amount: -amount, note: `${c.code}，${date} 從合作案專戶轉回國泰${month !== date.slice(0, 7) ? `（${date.slice(0, 7)} 已結算，記在 ${month}）` : ''}`, coopCase: c.code, coopTransferId: t.id };
     OVERHEAD[month].variable.push(v);
     t.overheadMonth = month; t.overheadVarId = v.id;
   }
@@ -528,7 +545,7 @@ function coopUndoTransfer(code, id) {
   if (!t) return;
   if (t.overheadVarId) {
     const v = (OVERHEAD[t.overheadMonth]?.variable || []).find(x => x.id === t.overheadVarId);
-    if (v && (v.postCloseSettled || (OVERHEAD[t.overheadMonth].settled && !v.postClosePending))) { showToast('這筆宇德分回已經算進分潤結算，不能刪除', 'error'); return; }
+    if (v && (v.postCloseSettled || OVERHEAD[t.overheadMonth].settled)) { showToast('這筆宇德分回已經算進分潤結算，不能刪除', 'error'); return; }
   }
   if (!confirm(`刪除這筆轉帳紀錄（${t.date}，$${Number(t.amount).toLocaleString('zh-TW')}）？`)) return;
   const before = auditClone(c);

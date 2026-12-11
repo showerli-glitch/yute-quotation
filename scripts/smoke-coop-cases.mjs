@@ -222,12 +222,42 @@ await page.evaluate(({ code }) => {
   saveData();
 }, { code });
 check('設定：夥伴可以連結系統帳號', await page.evaluate(code => CASES.find(x => x.code === code).coop.partners[0].employeeId === 'emp_qa_zhou', code));
-check('原本有個別權限的員工改成合作夥伴：權限一律用合作夥伴範本', await page.evaluate(() => {
+check('原本有個別權限、一般個案有分潤比例的員工改成合作夥伴：權限一律用範本，一般個案看不到', await page.evaluate(() => {
   const emp = EMPLOYEES.find(e => e.id === 'peng'); const keepRole = emp.accessRole; const keepUser = currentUser;
   emp.accessRole = 'partner'; currentUser = { ...USERS.find(u => u.id === 'peng') };
-  try { return permissionLevel('payroll') === 'none' && permissionLevel('dashboard') === 'none' && permissionLevel('payreq') === 'view_profit_cases_apply_self' && canCreateCaseFor('peng') === false && !!USER_PERMISSIONS.peng; }
+  const normal = CASES.find(c => !c.excludeFromProfitReports && (c.splitRatio?.peng > 0 || PROFIT_SPLIT_RATIOS[c.profitSplit]?.peng > 0));
+  try { return !!normal && permissionLevel('payroll') === 'none' && permissionLevel('dashboard') === 'none' && permissionLevel('payreq') === 'view_profit_cases_apply_self' && canCreateCaseFor('peng') === false && !!USER_PERMISSIONS.peng
+    && !userCanViewCaseFinancials(normal.code, 'payreq') && !userCanViewCaseFinancials(normal.code, 'payable'); }
   finally { emp.accessRole = keepRole; currentUser = keepUser; }
 }));
+check('結案：合作案不走一般不分潤個案的盈虧轉股東往來視窗', await page.evaluate(code => sfIsNoSplitCase(CASES.find(x => x.code === code)) === false && sfIsNoSplitCase({ code: 'X', profitSplit: '不分潤' }) === true, code));
+const itPaid = await page.evaluate(code => {
+  const c = CASES.find(x => x.code === code);
+  const t = { id: 'qa-it', kind: 'income_tax', period: '', amount: 1000, date: '2027-01-10', year: '2026', by: 'QA' };
+  c.coop.transfers.push(t);
+  const before = coopTaxHeldByCompany('2027-02-01').some(x => x.t === t);
+  TAX_LIABILITIES.push({ id: 'qa-it-paid', taxType: '營所稅', period: '2026', amount: 1, status: 'paid' });
+  const after = coopTaxHeldByCompany('2027-02-01').some(x => x.t === t);
+  TAX_LIABILITIES = TAX_LIABILITIES.filter(r => r.id !== 'qa-it-paid');
+  c.coop.transfers = c.coop.transfers.filter(x => x !== t);
+  return { before, after };
+}, code);
+check('合作案營所稅：該年度營所稅登錄繳納後，資金試算不再扣', itPaid.before === true && itPaid.after === false, itPaid);
+const settledMonth = await page.evaluate(code => {
+  const keep = window.psSettlementCutoffMonth;
+  window.psSettlementCutoffMonth = () => '2026-12';
+  try {
+    coopRecordTransfer(code, 'company');
+    const c = CASES.find(x => x.code === code);
+    const t = c.coop.transfers.find(x => x.kind === 'company');
+    const v = (OVERHEAD['2027-01']?.variable || []).find(x => x.coopTransferId === t?.id);
+    const inDec = (OVERHEAD['2026-12']?.variable || []).some(x => x.coopTransferId === t?.id);
+    window.psSettlementCutoffMonth = keep;
+    coopUndoTransfer(code, t.id);
+    return { month: t.overheadMonth, v: !!v && v.amount === -t.amount, inDec, gone: !(OVERHEAD['2027-01']?.variable || []).some(x => x.coopCase === code) };
+  } finally { window.psSettlementCutoffMonth = keep; }
+}, code);
+check('宇德分回落在已結算月份：記到結算後的第一個月（下次結算算得到）', settledMonth.month === '2027-01' && settledMonth.v && !settledMonth.inDec && settledMonth.gone, settledMonth);
 // 這台電腦的本機快取（裝置上已經有最新員工名單，見 known-issues #1 的替代做法）
 const deviceCache = await page.evaluate(() => localStorage.getItem('yutesign_ops_v2'));
 await waitSynced(page);
