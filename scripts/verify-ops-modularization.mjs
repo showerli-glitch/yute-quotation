@@ -196,7 +196,7 @@ const POST_SPLIT_CHANGES = {
     appendedAfter: '\n// ── Post-split additions (not part of the verbatim move) ──',
   },
   'ops/js/core/data.js': {
-    reason: 'pay-request applicant stored as name also counts as own row (claude/payreq-applicant-fix); login button enabled after load, payroll tombstone migration (snapshot + cloud merge) and prNextId derivation (claude/fix-known-issues)',
+    reason: 'pay-request applicant stored as name also counts as own row (claude/payreq-applicant-fix); login button enabled after load, payroll tombstone migration (snapshot + cloud merge) and prNextId derivation (claude/fix-known-issues); first login on a new device checks the cloud employee list (claude/coop-cases)',
     changed: ['userCanViewCaseScopedRow', 'opsInitGoogleAuth', 'applyDataSnapshot', 'ensureCodexSeedData', 'opsCloudMergePayrollExtras'],
     appendedAfter: '\n// ── Post-split additions (not part of the verbatim move) ──',
   },

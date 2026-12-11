@@ -244,13 +244,13 @@ function cashLeaseRemaining(item, today = cashToday()) {
 // 沒填或對不到（matched: false）用最早的登錄日：保守起見照樣扣，不會因為另一家銀行更新了餘額就提早消失。
 // 都沒登錄過用今天。轉入股東往來（沒有真的付出去）、歷史分潤佐證不算。
 function cashReservedPayables(items = CASH_ITEMS, today = cashToday()) {
-  const accounts = items.filter(i => i.kind === 'account' && i.include !== false && i.asOfDate);
+  const accounts = items.filter(i => i.kind === 'account' && i.include !== false && !i.coop && i.asOfDate);
   const earliest = accounts.reduce((m, i) => (!m || i.asOfDate < m ? i.asOfDate : m), '') || today;
   const match = p => {
     const b = String(p.bank || '').trim();
     return (b && accounts.find(i => b.includes(i.name) || String(i.name).includes(b))) || null;
   };
-  return PAYABLES.filter(p => p.status === 'paid' && p.doneDate && !p.transferToLoanCase && p.paymentType !== 'historical_profit_evidence' && !String(p.id).startsWith('cash-est'))
+  return PAYABLES.filter(p => p.status === 'paid' && p.doneDate && !p.transferToLoanCase && p.paymentType !== 'historical_profit_evidence' && !String(p.id).startsWith('cash-est') && !cashIsCoop(p.case))
     .map(p => { const hit = match(p); return { p, bankDate: hit ? hit.asOfDate : earliest, matched: !!hit }; })
     .filter(x => String(x.p.doneDate) > x.bankDate)
     .sort((a, b) => String(a.p.doneDate).localeCompare(String(b.p.doneDate)) || (a.p.id - b.p.id));
@@ -306,6 +306,11 @@ function cashWithin90(r) {
 
 function cashItemValue(item) {
   return item.kind === 'lease' ? cashLeaseRemaining(item) : (Number(item.amount) || 0);
+}
+
+// ── 合作案（coop.js）：合作案專戶的餘額、合作案的收付款和稅都不是宇德自己的錢，不算進自有資金、今日可動用 ──
+function cashIsCoop(code) {
+  return typeof coopIsCaseCode === 'function' && coopIsCaseCode(code);
 }
 
 // ── 進行中個案：依預估毛利率算超前收款（已收 − 已賺營收），只扣不加 ──
@@ -423,7 +428,7 @@ function cashVatRows(today = cashToday()) {
   // 去年的期別也要看：11–12 月那期要到今年 1/15 才申報，跨年後不能提早消失。
   return [thisYear - 1, thisYear].flatMap(year => [1, 3, 5, 7, 9, 11].map(m => {
     const period = `${year}-${String(m).padStart(2, '0')}~${String(m + 1).padStart(2, '0')}`;
-    const invoices = RECEIVABLES.filter(r => Number(r.invoiceAmt || 0) !== 0 && taxVatPeriodKey(r.invoiceDate) === period);
+    const invoices = RECEIVABLES.filter(r => Number(r.invoiceAmt || 0) !== 0 && taxVatPeriodKey(r.invoiceDate) === period && !cashIsCoop(r.case));
     const reserve = invoices.reduce((s, r) => s + taxVatReserve(r.invoiceAmt), 0);
     const paid = paidRows.filter(r => String(r.period || '') === period).reduce((s, r) => s + (Number(r.amount) || 0), 0);
     const due = `${m === 11 ? Number(year) + 1 : year}-${String(m === 11 ? 1 : m + 2).padStart(2, '0')}-15`;
@@ -438,7 +443,7 @@ function cashIncomeTax(today = cashToday()) {
   const years = Number(today.slice(5, 7)) <= 5 ? [String(Number(year) - 1), year] : [year];
   const rate = typeof PS_TAX_RATE === 'number' ? PS_TAX_RATE : 0.03;
   const rows = years.map(y => {
-    const invoice = RECEIVABLES.filter(r => Number(r.invoiceAmt || 0) !== 0 && String(r.invoiceDate || '').startsWith(`${y}-`))
+    const invoice = RECEIVABLES.filter(r => Number(r.invoiceAmt || 0) !== 0 && String(r.invoiceDate || '').startsWith(`${y}-`) && !cashIsCoop(r.case))
       .reduce((s2, r) => s2 + (Number(r.invoiceAmt) || 0), 0);
     const paid = TAX_LIABILITIES.filter(r => r.taxType === '營所稅' && r.status === 'paid' && String(r.period || '').startsWith(y))
       .reduce((s2, r) => s2 + (Number(r.amount) || 0), 0);
@@ -481,7 +486,7 @@ function cashPayrollDue(today = cashToday()) {
 // 李鎮宇自己的墊支是付給自己，跟他自己的分潤款一樣不算要付出去的錢。
 function cashExpenseDue(today = cashToday()) {
   const due = e => e && (e.status === 'pending' || (e.status === 'approved' && prIsValidMonth(e.month) && `${cashMonthAdd(e.month, 1)}-10` > today));
-  const all = EXPENSES.filter(due);
+  const all = EXPENSES.filter(e => due(e) && !cashIsCoop(e.caseKey));
   return { rows: all.filter(e => e.person !== 'shower'), own: all.filter(e => e.person === 'shower') };
 }
 
@@ -510,16 +515,16 @@ function cashCompute() {
   const add = (...args) => base.push(mk(...args));
 
   items.filter(i => i.kind === 'account').forEach(i => {
-    if (i.include === false) return;
+    if (i.include === false || i.coop) return;
     add('asset', '銀行帳戶', i.name, cashItemValue(i), i.asOfDate ? `登錄日 ${i.asOfDate}` : '尚未登錄', 'manual', { in90: cashItemValue(i) });
   });
-  const billed = RECEIVABLES.filter(r => cashIsBilledOpen(r));
+  const billed = RECEIVABLES.filter(r => cashIsBilledOpen(r) && !cashIsCoop(r.case));
   const billedLate = r => { const due = cashReceivableDue(r); return due && due > end90 ? due : ''; };
   add('asset', '已開發票未收', `已開發票未收款（${billed.length} 筆）`, billed.reduce((s, r) => s + receivableExpectedAmount(r), 0),
     billed.map(r => `${r.caseName || r.case || ''} ${r.item || ''} ${cashMoney(receivableExpectedAmount(r))}${billedLate(r) ? `（${billedLate(r)} 到期，90 天後才收）` : ''}`).join('；'), 'auto',
     { in90: billed.filter(r => !billedLate(r)).reduce((s, r) => s + receivableExpectedAmount(r), 0) });
   // 填了發票金額、但沒有發票日期的（例如保固款先記好金額、到期才開票）：還沒開票，不算。只列出來提醒。
-  const unbilled = RECEIVABLES.filter(r => !receivableIsCollected(r) && Number(r.invoiceAmt || 0) > 0 && !r.invoiceDate);
+  const unbilled = RECEIVABLES.filter(r => !receivableIsCollected(r) && Number(r.invoiceAmt || 0) > 0 && !r.invoiceDate && !cashIsCoop(r.case));
   if (unbilled.length) add('asset', '已開發票未收', `未開票（未計入，${unbilled.length} 筆）`, 0,
     `${unbilled.map(r => `${r.caseName || r.case || ''} ${r.item || ''} ${cashMoney(receivableExpectedAmount(r))}`).join('；')}。沒有發票日期，當作還沒開票；開票後在應收帳款填發票日期就會計入`, 'auto');
   items.filter(i => i.kind === 'asset' && i.include !== false).forEach(i => add('asset', '預估未收', i.name, cashItemValue(i), i.note || ''));
@@ -536,9 +541,9 @@ function cashCompute() {
       { due90: due == null ? cashItemValue(i) : due });
   });
   // 已開出、還沒兌現的支票（應付有票期、待付款）另列一行，依票期列出接下來的到期日；其他已核准未付照舊。
-  const checks = PAYABLES.filter(p => p.status === 'approved' && p.ticket).sort((a, b) => String(a.ticket).localeCompare(String(b.ticket)) || (a.id - b.id));
-  const approved = PAYABLES.filter(p => p.status === 'approved' && !p.ticket);
-  const pending = PAYABLES.filter(p => p.status === 'pending');
+  const checks = PAYABLES.filter(p => p.status === 'approved' && p.ticket && !cashIsCoop(p.case)).sort((a, b) => String(a.ticket).localeCompare(String(b.ticket)) || (a.id - b.id));
+  const approved = PAYABLES.filter(p => p.status === 'approved' && !p.ticket && !cashIsCoop(p.case));
+  const pending = PAYABLES.filter(p => p.status === 'pending' && !cashIsCoop(p.case));
   if (checks.length) {
     const shown = checks.slice(0, 6).map(p => `${p.ticket} ${p.vendor || ''} ${cashMoney(p.amount)}`);
     add('liability', '應付', `已開支票未兌現（${checks.length} 張）`, checks.reduce((s, p) => s + (Number(p.amount) || 0), 0),
@@ -575,6 +580,11 @@ function cashCompute() {
   add('liability', '稅金', '預留營業稅', vat.reduce((s, r) => s + r.owed, 0),
     (vat.map(r => `${r.period} ${cashMoney(r.owed)}（${r.due} 申報）`).join('；') || '沒有還沒申報的期別') + '。已登錄繳納或已過申報期限的期別不再預留', 'auto',
     { due90: vat.filter(r => r.due <= end90).reduce((s, r) => s + r.owed, 0) });
+  // 合作案專戶轉到國泰的營業稅、營所稅：錢已經在國泰的餘額裡，但要替合作案繳出去。
+  const coopHeld = typeof coopTaxHeldByCompany === 'function' ? coopTaxHeldByCompany(today) : [];
+  if (coopHeld.length) add('liability', '稅金', `合作案稅款（已轉進國泰、還沒繳，${coopHeld.length} 筆）`, coopHeld.reduce((s, x) => s + (Number(x.t.amount) || 0), 0),
+    coopHeld.map(x => `${x.label} ${cashMoney(x.t.amount)}（${x.due} 前繳）`).join('；') + '。合作案自己的稅，由國泰代繳；繳了（或過了申報期限）就不再扣', 'auto',
+    { due90: coopHeld.filter(x => x.due <= end90).reduce((s, x) => s + (Number(x.t.amount) || 0), 0) });
   items.filter(i => i.kind === 'reserve' && i.include !== false).forEach(i => add('liability', '其他預留', i.name, cashItemValue(i), i.note || ''));
 
   // 未結算個案用淨利潤儀表的規則（公司開銷分攤、預留營所稅）算出每個人應分多少，再扣已領薪資和已領分潤款。
@@ -710,6 +720,7 @@ function cashSaveItem() {
   const fields = {
     kind, name, note: v('cash-item-note').trim(),
     include: document.getElementById('cash-item-include')?.checked !== false,
+    coop: kind === 'account' && !!document.getElementById('cash-item-coop')?.checked,
     monthlyPayment: ['lease', 'loan'].includes(kind) ? (cashParseStrict(v('cash-item-monthly')).ok ? cashParseStrict(v('cash-item-monthly')).value : (kind === 'loan' && cashParseStrict(v('cash-item-monthly')).blank ? 0 : NaN)) : 0,
     payDay: ['lease', 'loan'].includes(kind) ? Math.min(Math.max(parseInt(v('cash-item-payday')) || 1, 1), 28) : undefined,
     lastPayMonth: ['lease', 'loan'].includes(kind) ? v('cash-item-last') : undefined,
@@ -813,11 +824,11 @@ function cashMovesSince(since = cashBalanceSavedAt()) {
   const moves = [];
   (typeof RECEIVABLES !== 'undefined' ? RECEIVABLES : []).forEach(x => {
     const amount = Math.round(Number(x.collectAmt) || 0);
-    if (!(amount > 0) || String(x.updatedAt || x.createdAt || '') <= since) return;
+    if (!(amount > 0) || String(x.updatedAt || x.createdAt || '') <= since || cashIsCoop(x.case)) return;
     moves.push({ kind: 'in', id: x.id, date: x.collectDate || '', amount, label: [x.caseName || caseName(x.case), x.item].filter(Boolean).join(' '), at: x.updatedAt || x.createdAt });
   });
   (typeof PAYABLES !== 'undefined' ? PAYABLES : []).forEach(x => {
-    if (x.status !== 'paid' || x.transferToLoanCase || String(x.updatedAt || x.createdAt || '') <= since) return;
+    if (x.status !== 'paid' || x.transferToLoanCase || String(x.updatedAt || x.createdAt || '') <= since || cashIsCoop(x.case)) return;
     moves.push({ kind: 'out', id: x.id, date: x.doneDate || x.transferDate || '', amount: Math.round(Number(x.amount) || 0), label: [x.vendor, x.summary].filter(Boolean).join(' '), at: x.updatedAt || x.createdAt });
   });
   return moves.sort((a, b) => String(b.at).localeCompare(String(a.at)));
@@ -1019,6 +1030,30 @@ function cashLinesTable(lines, title, total, color) {
   </div>`;
 }
 
+// 合作案專戶：餘額、合作案還沒收、還要付、還要轉國泰的稅、還沒分配（都不算宇德的錢，只列出來看）。
+function cashCoopSectionHtml() {
+  if (typeof coopLedger !== 'function') return '';
+  const accounts = CASH_ITEMS.filter(i => i && i.kind === 'account' && i.coop);
+  const cases = CASES.filter(c => coopIsCase(c));
+  if (!accounts.length && !cases.length) return '';
+  const rows = cases.map(c => ({ c, l: coopLedger(c) }));
+  const sum = f => rows.reduce((t, x) => t + (Number(f(x.l)) || 0), 0);
+  const tax = l => l.vatRows.reduce((t, r) => t + r.remaining, 0) + l.itRemaining;
+  const share = l => l.partners.reduce((t, p) => t + p.remaining + p.scheduled, 0);
+  const cell = (label, value, sub = '') => `<div style="min-width:130px"><div style="font-size:11px;color:var(--text3)">${label}</div><div style="font-size:15px;font-weight:700;font-family:'DM Mono',monospace">${value}</div>${sub ? `<div style="font-size:10px;color:var(--text3)">${sub}</div>` : ''}</div>`;
+  return `<div class="card" style="padding:12px 14px;margin-bottom:14px;border-left:3px solid #d4a373">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap"><b style="font-size:13px">合作案專戶</b>
+      <span style="font-size:11px;color:var(--text3);flex:1">合作案的錢，不算進上面宇德的自有資金和今日可動用。已轉進國泰、還沒繳的合作案稅款，在下面「稅金」扣。</span>
+      ${typeof coopLevel === 'function' && coopLevel() !== 'none' ? '<button class="btn btn-ghost btn-sm" onclick="navTo(\'coop\')">合作案 →</button>' : ''}</div>
+    <div style="display:flex;gap:18px;flex-wrap:wrap">
+      ${cell('專戶餘額', cashMoney(accounts.reduce((t, i) => t + cashItemValue(i), 0)), accounts.map(i => `${cashEsc(i.name)}${i.asOfDate ? ` ${i.asOfDate}` : '（尚未登錄）'}`).join('、') || '還沒勾合作案專戶')}
+      ${cell('還沒收', cashMoney(sum(l => l.uncollected)), `${rows.length} 案`)}
+      ${cell('還要付成本', cashMoney(sum(l => l.costOpen)))}
+      ${cell('還要轉國泰的稅', cashMoney(sum(tax)))}
+      ${cell('還沒分配', cashMoney(sum(share)), '含宇德那份')}
+    </div></div>`;
+}
+
 function cashRender() {
   const container = document.getElementById('cash-container');
   if (!container) return;
@@ -1050,7 +1085,7 @@ function cashRender() {
   };
   const pending = CASH_ITEMS.filter(i => draftOf(i).changed).length;
   const entryRows = CASH_ITEMS.slice().sort((a, b) => kindOrder.indexOf(a.kind) - kindOrder.indexOf(b.kind)).map(i => { const d = draftOf(i); return `<tr style="border-bottom:1px solid var(--border)">
-      <td style="padding:6px 10px;font-size:12px">${cashEsc(i.name)}<div style="font-size:10px;color:var(--text3)">${CASH_KINDS[i.kind]?.label || ''}${i.include === false ? '・不計入' : ''}${i.asOfDate ? `・上次 ${i.asOfDate}` : ''}</div></td>
+      <td style="padding:6px 10px;font-size:12px">${cashEsc(i.name)}<div style="font-size:10px;color:var(--text3)">${CASH_KINDS[i.kind]?.label || ''}${i.coop ? '・合作案專戶（不算宇德的錢）' : ''}${i.include === false ? '・不計入' : ''}${i.asOfDate ? `・上次 ${i.asOfDate}` : ''}</div></td>
       <td style="padding:6px 10px;width:170px"><input class="form-input" id="cash-val-${i.id}" type="text" inputmode="numeric" value="${cashEsc(d.text)}" data-saved="${d.saved}" oninput="cashSetDraft(${i.id},this)" style="text-align:right${d.changed ? ';border-color:var(--warning)' : ''}"></td>
       <td style="padding:6px 10px;white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="cashStartEditItem(${i.id})" title="改名稱、類型、是否計入；不會儲存金額">項目設定</button></td>
     </tr>`; }).join('');
@@ -1058,13 +1093,14 @@ function cashRender() {
   const itemForm = editing ? `<div style="border:1px solid var(--accent);border-radius:8px;padding:12px;margin-top:10px;background:var(--surface2)">
       <div style="font-weight:600;font-size:13px;margin-bottom:8px">${cashEditingItemId === 'new' ? '新增項目' : '項目設定：' + cashEsc(editing.name)}</div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
-        <label style="font-size:11px;color:var(--text3)">類型<br><select class="form-select" id="cash-item-kind" onchange="this.closest('div').querySelectorAll('.cash-lease-only').forEach(e=>e.style.display=['lease','loan'].includes(this.value)?'':'none')">${Object.entries(CASH_KINDS).map(([k, v]) => `<option value="${k}" ${editing.kind === k ? 'selected' : ''}>${v.label}（${v.side === 'asset' ? '＋' : '－'}）</option>`).join('')}</select></label>
+        <label style="font-size:11px;color:var(--text3)">類型<br><select class="form-select" id="cash-item-kind" onchange="this.closest('div').querySelectorAll('.cash-lease-only').forEach(e=>e.style.display=['lease','loan'].includes(this.value)?'':'none');this.closest('div').querySelectorAll('.cash-account-only').forEach(e=>e.style.display=this.value==='account'?'flex':'none')">${Object.entries(CASH_KINDS).map(([k, v]) => `<option value="${k}" ${editing.kind === k ? 'selected' : ''}>${v.label}（${v.side === 'asset' ? '＋' : '－'}）</option>`).join('')}</select></label>
         <label style="font-size:11px;color:var(--text3)">名稱<br><input class="form-input" id="cash-item-name" value="${cashEsc(editing.name || '')}" style="width:180px"></label>
         <label class="cash-lease-only" style="font-size:11px;color:var(--text3);${['lease', 'loan'].includes(editing.kind) ? '' : 'display:none'}">每期金額（借款：每月還款，可不填）<br><input class="form-input" id="cash-item-monthly" value="${editing.monthlyPayment ? Number(editing.monthlyPayment).toLocaleString('zh-TW') : ''}" style="width:110px"></label>
         <label class="cash-lease-only" style="font-size:11px;color:var(--text3);${['lease', 'loan'].includes(editing.kind) ? '' : 'display:none'}">每月扣款日<br><input class="form-input" id="cash-item-payday" type="number" min="1" max="28" value="${editing.payDay || ''}" style="width:70px"></label>
         <label class="cash-lease-only" style="font-size:11px;color:var(--text3);${['lease', 'loan'].includes(editing.kind) ? '' : 'display:none'}">最後一期<br><input class="form-input" id="cash-item-last" type="month" value="${cashEsc(editing.lastPayMonth || '')}"></label>
         <label style="font-size:11px;color:var(--text3)">備註<br><input class="form-input" id="cash-item-note" value="${cashEsc(editing.note || '')}" style="width:180px"></label>
         <label style="font-size:12px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="cash-item-include" ${editing.include === false ? '' : 'checked'}>計入試算</label>
+        <label class="cash-account-only" style="font-size:12px;display:${!editing.kind || editing.kind === 'account' ? 'flex' : 'none'};align-items:center;gap:4px" title="合作案的錢放在這個帳戶：餘額不算宇德自己的錢，另外列在「合作案專戶」"><input type="checkbox" id="cash-item-coop" ${editing.coop ? 'checked' : ''}>合作案專戶</label>
         <button class="btn btn-primary btn-sm" onclick="cashSaveItem()">儲存</button>
         <button class="btn btn-ghost btn-sm" onclick="cashEditingItemId=null;cashRender()">取消</button>
         ${cashEditingItemId !== 'new' ? `<button class="btn btn-ghost btn-sm" style="color:var(--error)" onclick="cashDeleteItem(${editing.id})">刪除項目</button>` : ''}
@@ -1133,6 +1169,7 @@ function cashRender() {
       ${kpi('今日可動用', cashMoney(todayAvailable), `90 天內（到 ${w90.end}）：銀行 ${cashMoney(w90.bank)} ＋ 會收的 ${cashMoney(w90.incoming)} − 要付的 ${cashMoney(w90.outgoing)} − 安全水位 ${cashMoney(r.safety)}；90 天後才付的 ${cashMoney(w90.later)} 不扣`, todayAvailable < 0 ? 'var(--error)' : 'var(--accent)')}
       ${kpi('與上次結算差額', diff == null ? '—' : cashMoney(diff), last ? `上次結算 ${cashEsc(last.date)} 自有資金 ${cashMoney(last.own)}（2026-11-30 前的結算是舊算法）` : '結算過一次後才有比較', diff == null ? 'var(--text3)' : diff < 0 ? 'var(--error)' : 'var(--success)')}
     </div>
+    ${cashCoopSectionHtml()}
     <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;margin-bottom:16px">
       ${(() => { const v = r; return cashLinesTable(v.lines.filter(l => l.side === 'asset'), '銀行餘額＋還沒收的（＋）', v.assets, 'var(--success)') + cashLinesTable(v.lines.filter(l => l.side === 'liability'), '還沒付的（－）', v.liabilities, 'var(--error)'); })()}
     </div>

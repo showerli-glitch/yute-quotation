@@ -14,10 +14,10 @@
 <link rel="icon" type="image/svg+xml" href="https://showerli-glitch.github.io/yute-quotation/ops/favicon.svg?v=202606221952">
 <link rel="icon" href="https://showerli-glitch.github.io/yute-quotation/ops/favicon.ico?v=202606221952" sizes="any">
 <link rel="icon" type="image/png" href="https://showerli-glitch.github.io/yute-quotation/ops/favicon.png?v=202606221952">
-<link rel="stylesheet" href="styles/invoicerequest.css?v=fc590899">
-<link rel="stylesheet" href="styles/mobile.css?v=fc590899">
-<link rel="stylesheet" href="styles/receipts.css?v=fc590899">
-<link rel="manifest" href="manifest.webmanifest?v=fc590899">
+<link rel="stylesheet" href="styles/invoicerequest.css?v=621ed06d">
+<link rel="stylesheet" href="styles/mobile.css?v=621ed06d">
+<link rel="stylesheet" href="styles/receipts.css?v=621ed06d">
+<link rel="manifest" href="manifest.webmanifest?v=621ed06d">
 <meta name="theme-color" content="#123D33">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1187,6 +1187,9 @@ body.auth-pending .auth-screen{display:flex}
     <div class="nav-item" id="nav-shareholder" onclick="navTo('shareholder',this)" style="display:none">
       <span class="nav-icon">◈</span>股東資金往來
     </div>
+    <div class="nav-item" id="nav-coop" onclick="navTo('coop',this)" style="display:none">
+      <span class="nav-icon">◎</span>合作案
+    </div>
     <div class="nav-item" id="nav-payroll" onclick="navTo('payroll',this)">
       <span class="nav-icon">◑</span>薪資管理
     </div>
@@ -1359,8 +1362,8 @@ body.auth-pending .auth-screen{display:flex}
         <div class="m-field"><div class="m-label-row"><label for="m-pr-case">個案（選填）</label><button type="button" class="m-link" id="m-pr-newcase" onclick="mobileNewCaseFromForm()">＋ 新個案</button></div><select id="m-pr-case" class="m-input"></select></div>
         <div class="m-field"><label for="m-pr-summary">摘要</label><input id="m-pr-summary" class="m-input" placeholder="例如：[工程項目] 第一期" autocomplete="off"></div>
         <div class="m-field-row">
-          <div class="m-field"><label>發票</label><div class="m-seg" id="m-pr-invoice"></div></div>
-          <div class="m-field"><label>收據</label><div class="m-seg" id="m-pr-receipt"></div></div>
+          <div class="m-field"><label>請款單</label><div class="m-seg" id="m-pr-invoice"></div></div>
+          <div class="m-field"><label>發票</label><div class="m-seg" id="m-pr-receipt"></div></div>
         </div>
         <div class="m-field"><label for="m-pr-note">備註（選填）</label><input id="m-pr-note" class="m-input" autocomplete="off"></div>
         <div class="m-field"><label>單據（拍照、選檔案、貼連結）</label>
@@ -2341,6 +2344,9 @@ body.auth-pending .auth-screen{display:flex}
   <div class="page" id="page-shareholder">
     <div style="padding:20px;overflow-y:auto;height:calc(100vh - 110px)" id="sf-container"></div>
   </div>
+  <div class="page" id="page-coop">
+    <div style="padding:20px;overflow-y:auto;height:calc(100vh - 110px)" id="coop-container"></div>
+  </div>
   <div class="page" id="page-contract">
     <div class="empty"><div class="empty-icon">📝</div>合約管理模組<br><span style="font-size:12px;margin-top:6px;display:block">開發中，即將上線</span></div>
   </div>
@@ -2726,6 +2732,7 @@ body.auth-pending .auth-screen{display:flex}
           <label class="form-label">系統權限角色</label>
           <select class="form-select" id="emp-f-accessRole">
             <option value="none">不開通系統</option>
+            <option value="partner">合作夥伴（只看自己的合作案）</option>
             <option value="admin">行政</option>
             <option value="design">設計師</option>
             <option value="pm">專案經理</option>
@@ -3260,6 +3267,7 @@ body.auth-pending .auth-screen{display:flex}
             <option value="repair">維修／修繕</option>
             <option value="invoice_proxy">代開發票</option>
             <option value="private_loan">私人借支</option>
+            <option value="coop">合作案</option>
           </select>
         </div>
         <div class="form-field">
@@ -4486,11 +4494,11 @@ body.auth-pending .auth-screen{display:flex}
 <!-- TOAST -->
 <div class="toast" id="toast"></div>
 
-<script src="js/core/types.js?v=fc590899"></script>
-<script src="js/core/config.js?v=fc590899"></script>
-<script src="js/core/data.js?v=fc590899"></script>
-<script src="js/core/accounting.js?v=fc590899"></script>
-<script src="js/core/ui.js?v=fc590899"></script>
+<script src="js/core/types.js?v=621ed06d"></script>
+<script src="js/core/config.js?v=621ed06d"></script>
+<script src="js/core/data.js?v=621ed06d"></script>
+<script src="js/core/accounting.js?v=621ed06d"></script>
+<script src="js/core/ui.js?v=621ed06d"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   loadData(); // 從 localStorage 還原資料
@@ -4969,29 +4977,30 @@ function payreqVendorPickerMouseDown(input) {
 
 
 </script>
-<script src="js/modules/payables.js?v=fc590899"></script>
+<script src="js/modules/payables.js?v=621ed06d"></script>
 <script>
 
 </script>
-<script src="js/modules/receivables.js?v=fc590899"></script>
-<script src="js/modules/profit.js?v=fc590899"></script>
-<script src="js/modules/expenses.js?v=fc590899"></script>
-<script src="js/modules/cases.js?v=fc590899"></script>
-<script src="js/modules/clients.js?v=fc590899"></script>
-<script src="js/modules/vendors.js?v=fc590899"></script>
-<script src="js/modules/attendance.js?v=fc590899"></script>
-<script src="js/modules/payreq.js?v=fc590899"></script>
-<script src="js/modules/feedback.js?v=fc590899"></script>
-<script src="js/modules/systemnotes.js?v=fc590899"></script>
-<script src="js/modules/employees.js?v=fc590899"></script>
-<script src="js/modules/payroll.js?v=fc590899"></script>
-<script src="js/modules/overhead.js?v=fc590899"></script>
-<script src="js/modules/cash.js?v=fc590899"></script>
-<script src="js/modules/shareholderfunds.js?v=fc590899"></script>
-<script src="js/modules/tax.js?v=fc590899"></script>
-<script src="js/modules/profitshare.js?v=fc590899"></script>
-<script src="js/modules/invoicerequest.js?v=fc590899"></script>
-<script src="js/modules/receipts.js?v=fc590899"></script>
-<script src="js/modules/mobile.js?v=fc590899"></script>
+<script src="js/modules/receivables.js?v=621ed06d"></script>
+<script src="js/modules/profit.js?v=621ed06d"></script>
+<script src="js/modules/expenses.js?v=621ed06d"></script>
+<script src="js/modules/cases.js?v=621ed06d"></script>
+<script src="js/modules/clients.js?v=621ed06d"></script>
+<script src="js/modules/vendors.js?v=621ed06d"></script>
+<script src="js/modules/attendance.js?v=621ed06d"></script>
+<script src="js/modules/payreq.js?v=621ed06d"></script>
+<script src="js/modules/feedback.js?v=621ed06d"></script>
+<script src="js/modules/systemnotes.js?v=621ed06d"></script>
+<script src="js/modules/employees.js?v=621ed06d"></script>
+<script src="js/modules/payroll.js?v=621ed06d"></script>
+<script src="js/modules/overhead.js?v=621ed06d"></script>
+<script src="js/modules/cash.js?v=621ed06d"></script>
+<script src="js/modules/shareholderfunds.js?v=621ed06d"></script>
+<script src="js/modules/coop.js?v=621ed06d"></script>
+<script src="js/modules/tax.js?v=621ed06d"></script>
+<script src="js/modules/profitshare.js?v=621ed06d"></script>
+<script src="js/modules/invoicerequest.js?v=621ed06d"></script>
+<script src="js/modules/receipts.js?v=621ed06d"></script>
+<script src="js/modules/mobile.js?v=621ed06d"></script>
 </body>
 </html>

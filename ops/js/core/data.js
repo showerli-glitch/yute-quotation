@@ -4070,7 +4070,7 @@ function opsInitGoogleAuth() {
         });
         const profile = await res.json();
         const email = String(profile.email || '').toLowerCase();
-        const user = opsAuthUserByEmail(email);
+        const user = opsAuthUserByEmail(email) || await opsAuthUserFromCloud(resp.access_token, email);
         if (!user) {
           opsAuthSetError(`此帳號尚未開通 OPS：${email || '未知帳號'}`);
           if (window.google?.accounts?.oauth2?.revoke) google.accounts.oauth2.revoke(resp.access_token);
@@ -4186,4 +4186,26 @@ function opsDropRecoveredPayrollTombstones(deletedMonths, rows) {
     if (idx >= 0 && list.some(r => r?.month === month)) deletedMonths.splice(idx, 1);
   });
   return deletedMonths;
+}
+
+// 這台裝置的資料裡還沒有這位員工（例如剛在員工管理開通、第一次用新的手機或電腦登入）：
+// 先用這個 Google 帳號登入 Firebase，讀雲端的員工主檔再判斷一次；雲端也沒有（或已離職、不開通）就登出。
+// 只用來判斷能不能登入，不改本機資料；登入後 opsCloudStart 照常套用雲端資料。
+async function opsAuthUserFromCloud(accessToken, email) {
+  if (!OPS_AUTH_ENFORCED || !email || !/^[^@]+@yutesign\.com$/.test(email)) return null;
+  try {
+    await opsFirebaseSignIn(accessToken, email);
+    const snap = await opsCloudRef().get();
+    const raw = snap.exists() ? snap.val()?.data?.EMPLOYEES : null;
+    const list = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' ? Object.values(raw) : []);
+    const emp = list.find(e => e && empEffectiveStatus(e) !== '已離職'
+      && String(e.email || '').trim().toLowerCase() === email && employeeAccessRole(e) !== 'none');
+    if (emp) return opsUserFromEmployee(emp);
+    await firebase.auth().signOut().catch(() => {});
+    return null;
+  } catch (e) {
+    console.warn('OPS cloud employee lookup failed:', e);
+    try { await firebase.auth().signOut(); } catch (_) {}
+    return null;
+  }
 }
