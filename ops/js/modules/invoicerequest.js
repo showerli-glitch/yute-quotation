@@ -32,8 +32,65 @@ let irNextId = 1;
 
 const IR_FIELDS = [
   ['caseName', '個案'], ['clientName', '客戶'], ['buyerName', '抬頭'], ['taxId', '統編'],
-  ['itemText', '品項'], ['amountText', '含稅金額'], ['wantDate', '希望開立日'], ['email', 'Email'], ['note', '備註'],
+  ['itemText', '品項'], ['amountText', '含稅金額'], ['wantDate', '希望開立日'], ['email', 'Email'], ['fileName', '發票檔名'], ['note', '備註'],
 ];
+
+// 品項明細（2026-12-11）：照 ezPay 開立畫面，每列填品名、數量、單價，可勾「單價含稅」。
+// 每列金額 = 數量 × 單價（四捨五入到元）。
+// 含稅：各列加總就是總計，銷售額 = 總計 ÷ 1.05 四捨五入，稅額 = 總計 − 銷售額。
+// 未稅：各列加總是銷售額，稅額 = 銷售額 × 5% 四捨五入，總計 = 銷售額 + 稅額。
+// amount 仍然存含稅總計（應收、待開發票卡片照舊用它）；itemText 存各列品名，用「、」連起來。
+const IR_TAX_RATE = 0.05;
+
+function irNum(v) {
+  const s = String(v ?? '').normalize('NFKC').replace(/[,\s$]/g, '');
+  if (!s) return 0;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+function irCalc(items, taxIncluded) {
+  const rows = (items || []).map(it => ({ ...it, amount: Math.round((Number(it.qty) || 0) * (Number(it.price) || 0)) }));
+  const sum = rows.reduce((s, it) => s + it.amount, 0);
+  if (taxIncluded) {
+    const untaxed = Math.round(sum / (1 + IR_TAX_RATE));
+    return { rows, untaxed, tax: sum - untaxed, total: sum };
+  }
+  const tax = Math.round(sum * IR_TAX_RATE);
+  return { rows, untaxed: sum, tax, total: sum + tax };
+}
+
+function irNumText(n) {
+  return (Number(n) || 0).toLocaleString('zh-TW', { maximumFractionDigits: 4 });
+}
+
+function irHasItems(r) {
+  return Array.isArray(r && r.items) && r.items.length > 0;
+}
+
+// 卡片與複製文字共用：[標題, 顯示的值, 複製按鈕 [[按鈕字, 要複製的字], …]]
+function irFieldList(r) {
+  const out = [];
+  const plain = (key, label) => { const v = irFieldValue(r, key); if (v) out.push([label, v, [['複製', key === 'amountText' ? String(Math.round(r.amount)) : v]]]); };
+  ['caseName', 'clientName', 'buyerName', 'taxId'].forEach(key => plain(key, IR_FIELDS.find(f => f[0] === key)[1]));
+  if (irHasItems(r)) {
+    const tag = r.taxIncluded ? '含稅' : '未稅';
+    r.items.forEach((it, i) => {
+      const label = r.items.length > 1 ? '品項' + (i + 1) : '品項';
+      out.push([label, `${it.name}（數量 ${irNumText(it.qty)}，單價 $${irNumText(it.price)} ${tag}，金額 ${irMoney(it.amount)}）`,
+        [['品名', it.name], ['數量', irNumText(it.qty).replace(/,/g, '')], ['單價', irNumText(it.price).replace(/,/g, '')]]]);
+    });
+    out.push(['單價', r.taxIncluded ? '含稅（ezPay 要勾「含稅」）' : '未稅（ezPay 不勾「含稅」）', []]);
+    out.push(['銷售額', irMoney(r.untaxedAmount) + '（未稅）', [['複製', String(Math.round(r.untaxedAmount || 0))]]]);
+    out.push(['稅額', irMoney(r.taxAmount), [['複製', String(Math.round(r.taxAmount || 0))]]]);
+    plain('amountText', '總計（含稅）');
+  } else {
+    plain('itemText', '品項');
+    plain('amountText', '含稅金額');
+  }
+  [['wantDate', '希望開立日'], ['email', 'Email'], ['fileName', '發票檔名'], ['note', '備註']].forEach(([k, l]) => plain(k, l));
+  return out;
+}
 
 function irCanApply() {
   return !!currentUser && (canCreateCase() || canApplySelf('payreq') || canManage('receivable'));
@@ -78,7 +135,7 @@ function irFieldValue(r, key) {
 
 function irRequestText(r) {
   const lines = ['【開發票申請】'];
-  IR_FIELDS.forEach(([key, label]) => { const v = irFieldValue(r, key); if (v) lines.push(label + '：' + v); });
+  irFieldList(r).forEach(([label, v]) => lines.push(label + '：' + v));
   lines.push('申請人：' + (r.requestedByName || ''));
   return lines.join('\n');
 }
@@ -108,8 +165,74 @@ function irOpenRequestModal() {
   [...tmp.options].forEach(o => caseSel.appendChild(o.cloneNode(true)));
   caseSel.value = '';
   irFillClientOptions('');
-  ['ir-buyer', 'ir-taxid', 'ir-item', 'ir-amount', 'ir-date', 'ir-email', 'ir-note'].forEach(id => { document.getElementById(id).value = ''; });
+  ['ir-buyer', 'ir-taxid', 'ir-date', 'ir-email', 'ir-filename', 'ir-note'].forEach(id => { document.getElementById(id).value = ''; });
+  document.getElementById('ir-taxinc').checked = true;
+  document.getElementById('ir-items').textContent = '';
+  irAddItemRow(false);
   openModal('modal-invoice-request');
+}
+
+// ── 品項列 ──
+function irItemField(cls, placeholder, mode, label) {
+  const input = document.createElement('input');
+  input.className = 'form-input ' + cls;
+  input.placeholder = placeholder;
+  input.setAttribute('aria-label', label);
+  if (mode) input.inputMode = mode;
+  input.addEventListener('input', irItemsChanged);
+  return input;
+}
+
+function irAddItemRow(focus) {
+  const box = document.getElementById('ir-items');
+  if (!box) return;
+  const row = irEl('div', 'ir-item-row');
+  const name = irItemField('ir-it-name', '品名，例：工程款第二期', '', '品名');
+  const qty = irItemField('ir-it-qty', '數量', 'decimal', '數量');
+  qty.value = '1';
+  const price = irItemField('ir-it-price', '單價', 'decimal', '單價');
+  const amt = irEl('div', 'ir-it-amt', '$0');
+  const del = irButton('✕', 'ir-it-del', () => { row.remove(); if (!box.children.length) irAddItemRow(false); irItemsChanged(); });
+  del.title = '刪除這一列';
+  del.setAttribute('aria-label', '刪除這一列');
+  [name, qty, price, amt, del].forEach(el => row.appendChild(el));
+  box.appendChild(row);
+  irItemsChanged();
+  if (focus) name.focus();
+  return row;
+}
+
+// 讀畫面上的品項列：完全空白的列略過；有填東西的列帶 bad 標記給送出時檢查。
+function irReadItems() {
+  return [...document.querySelectorAll('#ir-items .ir-item-row')].map(row => {
+    const raw = cls => row.querySelector(cls).value;
+    const name = raw('.ir-it-name').trim();
+    const qtyText = raw('.ir-it-qty').trim();
+    const priceText = raw('.ir-it-price').trim();
+    const qty = irNum(qtyText);
+    const price = irNum(priceText);
+    const blank = !name && !priceText && (!qtyText || qty === 1);
+    const bad = !name ? 'name' : !(qty > 0) ? 'qty' : !(price > 0) ? 'price' : '';
+    return { row, name, qty, price, blank, bad };
+  });
+}
+
+function irItemsChanged() {
+  const taxIncluded = !!document.getElementById('ir-taxinc')?.checked;
+  const read = irReadItems();
+  const calc = irCalc(read.map(it => ({ qty: Number.isFinite(it.qty) ? it.qty : 0, price: Number.isFinite(it.price) ? it.price : 0 })), taxIncluded);
+  read.forEach((it, i) => { it.row.querySelector('.ir-it-amt').textContent = irMoney(calc.rows[i].amount); });
+  const totals = document.getElementById('ir-totals');
+  if (totals) {
+    totals.textContent = '';
+    [['銷售額（未稅）', calc.untaxed], ['稅額 5%', calc.tax], ['總計（含稅）', calc.total]].forEach(([label, v], i) => {
+      const cell = irEl('div', 'ir-total' + (i === 2 ? ' grand' : ''));
+      cell.appendChild(irEl('span', 'ir-total-label', label));
+      cell.appendChild(irEl('span', 'ir-total-value', irMoney(v)));
+      totals.appendChild(cell);
+    });
+  }
+  return calc;
 }
 
 function irFillClientOptions(selected) {
@@ -147,16 +270,25 @@ function irReadForm() {
   const c = CASES.find(x => x.code === caseCode);
   const clientCode = document.getElementById('ir-client').value;
   const client = CLIENTS.find(x => x.code === clientCode);
+  const taxIncluded = !!document.getElementById('ir-taxinc').checked;
+  const read = irReadItems().filter(it => !it.blank);
+  const calc = irCalc(read.map(it => ({ name: it.name, qty: it.qty, price: it.price })), taxIncluded);
   return {
     case: caseCode, caseName: c ? c.name : '',
     client: clientCode, clientName: client ? (client.shortName || '') : '',
     buyerName: document.getElementById('ir-buyer').value.trim(),
     taxId: document.getElementById('ir-taxid').value.trim(),
-    itemText: document.getElementById('ir-item').value.trim(),
-    amount: parseInt(String(document.getElementById('ir-amount').value).replace(/[^0-9]/g, ''), 10) || 0,
+    items: calc.rows.map(it => ({ name: it.name, qty: Number.isFinite(it.qty) ? it.qty : 0, price: Number.isFinite(it.price) ? it.price : 0, amount: it.amount })),
+    taxIncluded,
+    itemText: read.map(it => it.name).filter(Boolean).join('、'),
+    untaxedAmount: calc.untaxed,
+    taxAmount: calc.tax,
+    amount: calc.total,
     wantDate: document.getElementById('ir-date').value,
     email: document.getElementById('ir-email').value.trim(),
+    fileName: document.getElementById('ir-filename').value.trim(),
     note: document.getElementById('ir-note').value.trim(),
+    itemProblem: read.length ? (read.find(it => it.bad) || {}).bad || '' : 'empty',
   };
 }
 
@@ -167,12 +299,14 @@ function irCopyForm() {
 
 function irSubmitRequest() {
   if (!irCanApply()) { showToast('您沒有申請開發票的權限', 'error'); return; }
-  const f = irReadForm();
+  const { itemProblem, ...f } = irReadForm();
   if (!f.case) { showToast('請選擇個案', 'error'); return; }
   if (!f.buyerName) { showToast('請填寫發票抬頭', 'error'); return; }
   if (f.taxId && !/^\d{8}$/.test(f.taxId)) { showToast('統一編號必須是 8 碼數字（個人免開統編請留空）', 'error'); return; }
-  if (!f.itemText) { showToast('請填寫品項名稱', 'error'); return; }
-  if (!(f.amount > 0)) { showToast('請填寫開立金額（含稅）', 'error'); return; }
+  if (itemProblem === 'empty' || itemProblem === 'name') { showToast('請填寫品項名稱（每一列都要有品名，用不到的列請按 ✕ 刪除）', 'error'); return; }
+  if (itemProblem === 'qty') { showToast('數量要填大於 0 的數字', 'error'); return; }
+  if (itemProblem === 'price') { showToast('單價要填大於 0 的數字', 'error'); return; }
+  if (!(f.amount > 0)) { showToast('開立金額要大於 0', 'error'); return; }
   const dup = INVOICE_REQUESTS.find(r => r.status === 'requested' && r.case === f.case && r.buyerName === f.buyerName && r.itemText === f.itemText && Number(r.amount) === f.amount);
   if (dup) { showToast('已有一筆完全相同的待開立申請，本次未重複送出', 'error'); return; }
   const row = {
@@ -214,7 +348,7 @@ function irOpenIssueModal(id) {
   const r = INVOICE_REQUESTS.find(x => x.id === id && x.status === 'requested');
   if (!r) { showToast('找不到這筆待開立的申請', 'error'); return; }
   irIssueId = id;
-  document.getElementById('ir-issue-summary').textContent = `${r.buyerName}｜${r.itemText}｜${irMoney(r.amount)}`;
+  document.getElementById('ir-issue-summary').textContent = `${r.buyerName}｜${r.itemText}｜${irMoney(r.amount)}${r.fileName ? '｜檔名：' + r.fileName : ''}`;
   document.getElementById('ir-issue-no').value = '';
   document.getElementById('ir-issue-date').value = localDateKey();
   const sel = document.getElementById('ir-issue-target');
@@ -300,13 +434,15 @@ function irRequestCard(r, full) {
   top.appendChild(irEl('span', 'ir-meta', (r.requestedByName || '') + '・' + when));
   card.appendChild(top);
   if (full && r.status === 'requested' && irCanIssue()) {
-    IR_FIELDS.forEach(([key, labelText]) => {
-      const v = irFieldValue(r, key);
-      if (!v) return;
+    irFieldList(r).forEach(([labelText, v, copies]) => {
       const row = irEl('div', 'ir-row');
       row.appendChild(irEl('span', 'ir-label', labelText));
       row.appendChild(irEl('span', 'ir-value', v));
-      row.appendChild(irButton('複製', 'ir-copy', () => irCopy(key === 'amountText' ? String(Math.round(r.amount)) : v)));
+      if (copies.length) {
+        const btns = irEl('span', 'ir-copies');
+        copies.forEach(([btnLabel, text]) => btns.appendChild(irButton(btnLabel, 'ir-copy', () => irCopy(text))));
+        row.appendChild(btns);
+      }
       card.appendChild(row);
     });
   } else {

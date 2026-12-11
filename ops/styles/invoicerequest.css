@@ -42,3 +42,30 @@
   .ir-btn{min-height:44px;flex:1;font-size:14px}
   .ir-label{width:64px}
 }
+/* 品項明細（照 ezPay：品名、數量、單價、金額，可新增一列） */
+.ir-items-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.ir-taxinc{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text);cursor:pointer;user-select:none}
+.ir-taxinc input{width:16px;height:16px;margin:0}
+.ir-items{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.ir-item-row{display:grid;grid-template-columns:minmax(0,1fr) 72px 120px 96px 32px;gap:6px;align-items:center}
+.ir-item-row .form-input{min-width:0}
+.ir-item-cols{margin-top:6px;font-size:12px;color:var(--text3)}
+.ir-item-cols span:nth-child(2),.ir-item-cols span:nth-child(3),.ir-item-cols span:nth-child(4){text-align:right}
+.ir-it-qty,.ir-it-price{text-align:right}
+.ir-it-amt{font-family:'DM Mono',monospace;font-size:13px;text-align:right;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ir-it-del{border:1px solid var(--border2);background:transparent;color:var(--text3);border-radius:8px;height:32px;width:32px;font:inherit;font-size:13px;cursor:pointer;padding:0}
+.ir-add-row{margin-top:8px}
+.ir-totals{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px 18px;margin-top:10px;padding-top:8px;border-top:1px solid var(--border)}
+.ir-total{display:flex;align-items:baseline;gap:6px;font-size:12px;color:var(--text3)}
+.ir-total-value{font-family:'DM Mono',monospace;font-size:14px;color:var(--text)}
+.ir-total.grand .ir-total-label{color:var(--text);font-weight:700}
+.ir-total.grand .ir-total-value{font-size:16px;font-weight:700}
+.ir-copies{flex:none;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+@media(max-width:600px){
+  .ir-item-cols{display:none}
+  .ir-item-row{grid-template-columns:72px minmax(0,1fr) minmax(0,1fr) 40px;padding:8px 0;border-bottom:1px solid var(--border)}
+  .ir-item-row .ir-it-del{grid-column:4;grid-row:1;height:40px;width:40px}
+  .ir-item-row .ir-it-name{grid-column:1 / 4}
+  .ir-it-amt{font-size:14px}
+  .ir-totals{justify-content:flex-start}
+}

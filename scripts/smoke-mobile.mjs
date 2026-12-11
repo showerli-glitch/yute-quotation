@@ -441,7 +441,7 @@ check('選個案後自動帶入客戶、抬頭、統編', auto.client === auto.e
 await clearToasts(page);
 await page.evaluate(() => irSubmitRequest());
 check('缺品項被擋下', (await jToast()).includes('請填寫品項名稱'));
-await page.fill('#ir-item', '工程款第二期'); await page.fill('#ir-amount', '105,000'); await page.fill('#ir-date', '2026-10-15'); await page.fill('#ir-note', 'Line 通知');
+await page.fill('#ir-items .ir-it-name >> nth=0', '工程款第二期'); await page.fill('#ir-items .ir-it-price >> nth=0', '105,000'); await page.fill('#ir-date', '2026-10-15'); await page.fill('#ir-note', 'Line 通知');
 await page.fill('#ir-taxid', '1234');
 await clearToasts(page);
 await page.evaluate(() => irSubmitRequest());
@@ -454,16 +454,16 @@ check('送出：新增一筆待開立、欄位與申請人正確', (await page.e
 check('送出後我的申請列出這筆、視窗已關閉', (await page.locator('#m-ap-invoice-list').innerText()).includes('工程款第二期') && !(await page.evaluate(() => document.getElementById('modal-invoice-request').classList.contains('open'))));
 await page.evaluate(() => { irOpenRequestModal(); });
 await page.selectOption('#ir-case', jCase);
-await page.fill('#ir-item', '工程款第二期'); await page.fill('#ir-amount', '105000');
+await page.fill('#ir-items .ir-it-name >> nth=0', '工程款第二期'); await page.fill('#ir-items .ir-it-price >> nth=0', '105000');
 await clearToasts(page);
 await page.evaluate(() => irSubmitRequest());
 check('完全相同的待開立申請被擋下', (await jToast()).includes('已有一筆完全相同') && (await page.evaluate(() => INVOICE_REQUESTS.length)) === irBefore + 1);
-await page.fill('#ir-item', '尾款'); await page.fill('#ir-amount', '50000');
+await page.fill('#ir-items .ir-it-name >> nth=0', '尾款'); await page.fill('#ir-items .ir-it-price >> nth=0', '50000');
 await page.evaluate(() => irSubmitRequest());
 const ir2 = await page.evaluate(() => INVOICE_REQUESTS[INVOICE_REQUESTS.length - 1]);
 check('第二筆申請成功', ir2.itemText === '尾款' && ir2.id === ir1.id + 1, ir2);
 const text = await page.evaluate(id => irRequestText(INVOICE_REQUESTS.find(r => r.id === id)), ir1.id);
-check('複製文字包含個案、抬頭、品項、含稅金額、申請人', text.startsWith('【開發票申請】') && text.includes('品項：工程款第二期') && text.includes('含稅金額：$105,000') && text.includes('申請人：彭俞豪') && text.includes('抬頭：'), text);
+check('複製文字包含個案、抬頭、品項、含稅金額、申請人', text.startsWith('【開發票申請】') && text.includes('品項：工程款第二期') && text.includes('總計（含稅）：$105,000') && text.includes('單價：含稅') && text.includes('申請人：彭俞豪') && text.includes('抬頭：'), text);
 await page.evaluate(id => irCancelRequest(id), ir2.id);
 check('申請人可取消自己的申請（狀態 cancelled、寫審計）', (await page.evaluate(id => INVOICE_REQUESTS.find(r => r.id === id).status, ir2.id)) === 'cancelled' && (await page.evaluate(() => AUDIT_LOGS[0].targetType)) === 'invoiceRequest');
 await clearToasts(page);
