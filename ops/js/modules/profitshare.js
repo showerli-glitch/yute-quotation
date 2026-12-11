@@ -88,7 +88,10 @@ function psSettlementCutoffMonth() {
 
 function psAvailableOverheadMonths() {
   const cutoff = psSettlementCutoffMonth();
-  return Object.keys(OVERHEAD || {}).filter(month => prIsValidMonth(month) && (!cutoff || month > cutoff)).sort();
+  // 公司開銷（和彭／連的薪資扣抵月份）最多只算到當月：預付費用攤提、預約的票款會先建立之後的月份，
+  // 那些月份還沒發生，等到了那個月才算進那一次的結算（2026-12-12 使用者要求；資金試算原本就只算到當月）。
+  const thisMonth = currentMonthKey();
+  return Object.keys(OVERHEAD || {}).filter(month => prIsValidMonth(month) && (!cutoff || month > cutoff) && month <= thisMonth).sort();
 }
 
 function psNormalizeOhRange(months) {
