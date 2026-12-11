@@ -704,6 +704,21 @@ await page.click('#m-f-profitshare');
 st = await state(page);
 const ps = await page.evaluate(() => { const d = psComputeData(); return { total: document.getElementById('m-ps-total').hidden, rows: document.querySelectorAll('#m-ps-people .m-card').length, expectRows: d.rows.length, text: document.getElementById('m-ps-total').innerText }; });
 check('淨利潤摘要（業主）：自有頁面、合計卡片、每人一張卡（與 psComputeData 一致）', st.page === 'mprofitshare' && st.tab === 'finance' && !ps.total && ps.rows === ps.expectRows && ps.text.includes('合計淨利'), ps);
+const psCards = await page.evaluate(() => {
+  const d = psComputeData();
+  const money = v => '$ ' + Math.abs(Math.round(Number(v) || 0)).toLocaleString('zh-TW');
+  const read = () => [...document.querySelectorAll('#m-ps-people .m-card')].map(c => ({ label: c.querySelector('.m-ps-claim-label')?.textContent, amt: c.querySelector('.m-card-amount')?.textContent, over: c.querySelector('.m-ps-claim')?.classList.contains('over'), text: c.innerText }));
+  const normal = read();
+  const orig = window.psComputeData;
+  window.psComputeData = () => { const x = orig(); x.rows = x.rows.map((r, i) => i === 0 ? { ...r, unpaid: -269400 } : r); return x; };
+  try { mobileRenderProfitShare(); } finally { window.psComputeData = orig; }
+  const neg = read()[0];
+  mobileRenderProfitShare();
+  return { title: document.getElementById('m-ps-people-title').textContent, ok: normal.every((c, i) => c.label === (d.rows[i].unpaid < 0 ? '已多領' : '尚可領取') && c.amt === money(d.rows[i].unpaid) && c.text.includes('分潤 ' + money(d.rows[i].net)) && c.text.includes('已領 ' + money((d.rows[i].bonus || 0) + (d.rows[i].salary || 0))) && c.text.includes('已領分潤 ' + money(d.rows[i].bonus)) && c.text.includes('薪資扣抵 ' + money(d.rows[i].salary)) && !c.text.includes('尚未支付') && !c.text.includes('已付分潤')), neg, normal: normal.slice(0, 2) };
+});
+const psDesk = await page.evaluate(() => { renderProfitShare(); const html = document.getElementById('ps-container').innerHTML; return { claim: html.includes('>尚可領取</th>'), oldHead: html.includes('>未領</th>'), note: html.includes('已領分潤：'), oldNote: html.includes('已付款分潤款') }; });
+check('電腦版人員分潤表：欄名「尚可領取」、備註「已領分潤」', psDesk.claim && !psDesk.oldHead && psDesk.note && !psDesk.oldNote, psDesk);
+check('淨利潤摘要卡片：大數字是「尚可領取」（＝未領），明細有分潤、已領合計（已領分潤＋薪資扣抵）；領超過顯示「已多領」正數、紅字', psCards.title === '每人分潤（尚可領取）' && psCards.ok && psCards.neg.label === '已多領' && psCards.neg.amt === '$ 269,400' && psCards.neg.over, psCards);
 await page.click('#page-mprofitshare .m-submit.alt');
 check('「看完整儀表」開啟原本的淨利潤儀表', (await page.evaluate(() => currentPage)) === 'profitshare');
 await page.setViewportSize({ width: 1440, height: 900 });

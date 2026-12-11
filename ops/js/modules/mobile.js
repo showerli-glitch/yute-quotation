@@ -1056,7 +1056,7 @@ function mobileRenderProfitShare() {
     });
   }
   const rows = canSeeAll ? data.rows : data.rows.filter(r => r.person === currentUser.id);
-  document.getElementById('m-ps-people-title').textContent = canSeeAll ? '每人應得（淨額／未付）' : '我的分潤';
+  document.getElementById('m-ps-people-title').textContent = canSeeAll ? '每人分潤（尚可領取）' : '我的分潤（尚可領取）';
   const box = document.getElementById('m-ps-people');
   box.textContent = '';
   if (!rows.length) box.appendChild(mobileEl('div', 'm-empty', '目前沒有未結算的分潤'));
@@ -1064,10 +1064,16 @@ function mobileRenderProfitShare() {
     const card = mobileEl('div', 'm-card');
     const top = mobileEl('div', 'm-card-top');
     top.appendChild(mobileEl('span', 'm-card-title', r.name || r.person));
-    top.appendChild(mobileEl('span', 'm-card-amount', money(r.net)));
+    // 從領的人的角度：大數字是「尚可領取」（= 分潤 − 已領分潤 − 薪資扣抵 − 結案後抵扣）；領超過時顯示「已多領」。
+    const over = r.unpaid < 0;
+    const amtBox = mobileEl('span', 'm-ps-claim' + (over ? ' over' : ''));
+    amtBox.appendChild(mobileEl('span', 'm-ps-claim-label', over ? '已多領' : '尚可領取'));
+    amtBox.appendChild(mobileEl('span', 'm-card-amount', money(Math.abs(r.unpaid))));
+    top.appendChild(amtBox);
     card.appendChild(top);
-    card.appendChild(mobileEl('div', 'm-card-detail', '已付分潤 ' + money(r.bonus) + '・薪資扣抵 ' + money(r.salary) + (r.adjustment ? '・結案後抵扣 ' + money(r.adjustment) : '')));
-    card.appendChild(mobileEl('div', 'm-card-detail', '尚未支付 ' + money(r.unpaid)));
+    // 跟電腦版「本批已請領」一樣：已領 = 已領分潤 + 薪資扣抵。
+    card.appendChild(mobileEl('div', 'm-card-detail', '分潤 ' + money(r.net) + '・已領 ' + money((r.bonus || 0) + (r.salary || 0)) + (r.adjustment ? '・結案後抵扣 ' + money(r.adjustment) : '')));
+    card.appendChild(mobileEl('div', 'm-card-detail', '（已領分潤 ' + money(r.bonus) + ' ＋ 薪資扣抵 ' + money(r.salary) + '）'));
     box.appendChild(card);
   });
 }

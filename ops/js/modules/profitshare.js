@@ -544,7 +544,7 @@ function psComputeData() {
     const availableBeforeAdjustment = net - salary - bonus;
     const outstandingAdjustment = adjustments.byPerson[p] || 0;
     const adjustment = Math.min(Math.max(0, availableBeforeAdjustment), outstandingAdjustment);
-    const adv = { salary, bonus, adjustment, outstandingAdjustment, note: `薪資 ${claimMonths}：${salary.toLocaleString('zh-TW')}；已付款分潤款：${bonus.toLocaleString('zh-TW')}；結案後抵扣：${adjustment.toLocaleString('zh-TW')}` };
+    const adv = { salary, bonus, adjustment, outstandingAdjustment, note: `薪資 ${claimMonths}：${salary.toLocaleString('zh-TW')}；已領分潤：${bonus.toLocaleString('zh-TW')}；結案後抵扣：${adjustment.toLocaleString('zh-TW')}` };
     const unpaidRaw = availableBeforeAdjustment - adjustment;
     const unpaid = Math.abs(unpaidRaw) < 0.5 ? 0 : unpaidRaw;
     return { person:p, name:psPersonName(p), net, ...adv, unpaid };
@@ -623,7 +623,7 @@ function renderProfitShare() {
           <th style="padding:8px 14px;text-align:right;font-size:11px;color:var(--text3)">分潤／承擔</th>
           <th style="padding:8px 14px;text-align:right;font-size:11px;color:var(--text3)">本批已請領</th>
           <th style="padding:8px 14px;text-align:right;font-size:11px;color:var(--text3)">結案後抵扣</th>
-          <th style="padding:8px 14px;text-align:right;font-size:11px;color:var(--text3)">未領</th>
+          <th style="padding:8px 14px;text-align:right;font-size:11px;color:var(--text3)">尚可領取</th>
           <th style="padding:8px 14px;text-align:left;font-size:11px;color:var(--text3)">備註</th>
         </tr></thead>
         <tbody>${personRowsHtml}</tbody>

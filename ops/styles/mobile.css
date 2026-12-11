@@ -349,6 +349,9 @@
   .btn-primary{background:#123D33!important;border-color:#123D33!important;color:#fff!important}
   body .expense-mobile-hint{display:none}
   .m-ps-amt{font-family:'DM Mono',monospace;font-weight:700}
+  .m-ps-claim{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:none}
+  .m-ps-claim-label{font-size:12px;color:var(--text3)}
+  .m-ps-claim.over .m-ps-claim-label,.m-ps-claim.over .m-card-amount{color:var(--error)}
   /* 成本控制: KPI cards in two columns, filters wrap, the wide table scrolls inside its own box */
   .profit-toolbar{flex-wrap:wrap!important;overflow:visible!important}
   .profit-kpi-grid{display:grid!important;grid-template-columns:1fr 1fr!important;overflow:visible!important}
