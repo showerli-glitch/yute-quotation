@@ -1041,20 +1041,73 @@ function mobileRenderProfitShare() {
   if (!canAccess('profitshare')) return;
   const data = psComputeData();
   const canSeeAll = ['OWNER', 'FINANCE'].includes(currentUser.roleCode);
-  const money = v => (v < 0 ? '-$ ' : '$ ') + Math.abs(Math.round(Number(v) || 0)).toLocaleString('zh-TW');
+  const money = v => { const n = Math.round(Number(v) || 0); return (n < 0 ? '-$ ' : '$ ') + Math.abs(n).toLocaleString('zh-TW'); };
+  const cell = v => { const n = Math.round(Number(v) || 0); return (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('zh-TW'); };
+  const months = (data.ohMonths || []).filter(m => !m.historicalCaseCode).length;
   const sub = document.getElementById('m-ps-sub');
-  if (sub) sub.textContent = '未結算 ' + (data.caseRows || []).length + ' 個案・' + (data.ohMonths || []).length + ' 個月公司開銷';
+  if (sub) sub.textContent = '未結算 ' + (data.caseRows || []).length + ' 個案・公司開銷 ' + months + ' 個月（' + data.claimMonths + '）';
+
+  // 1. 上方數字卡（照成本控制表的 2×2 卡片）：只有業主／財務看得到合計。
   const total = document.getElementById('m-ps-total');
   total.textContent = '';
   total.hidden = !canSeeAll;
   if (canSeeAll) {
-    [['合計淨利', data.grandNet], ['已分配', data.allocatedProfit], ['公司保留', data.companyRetained], ['公司開銷', data.overheadTotal]].forEach(([label, v]) => {
-      const row = mobileEl('div', 'm-row');
-      row.appendChild(mobileEl('span', '', label));
-      row.appendChild(mobileEl('span', 'm-ps-amt', money(v)));
-      total.appendChild(row);
+    [['稅後個案淨利', data.grandNet, '各個案淨利加總', 'var(--success)'], ['公司開銷', -data.overheadTotal, months + ' 個月，依毛利分攤', 'var(--error)'],
+      ['預留營所稅', data.grandTax, '依發票金額預留', 'var(--error)'], ['公司保留', data.companyRetained, '沒分配出去的部分', 'var(--text)']].forEach(([label, v, note, color]) => {
+      const k = mobileEl('div', 'kpi-card');
+      k.appendChild(mobileEl('div', 'kpi-label', label));
+      const val = mobileEl('div', 'kpi-val', cell(v));
+      val.style.fontSize = '18px'; val.style.color = color;
+      k.appendChild(val);
+      k.appendChild(mobileEl('div', 'kpi-sub', note));
+      total.appendChild(k);
     });
   }
+
+  // 2. 個案淨利表：個案名稱固定在左邊，可以左右滑看每個人分到多少與毛利、開銷、預留稅。
+  const me = currentUser.id;
+  const caseRows = canSeeAll ? (data.caseRows || []) : (data.caseRows || []).filter(c => (c.ratios || {})[me] > 0);
+  const people = canSeeAll
+    ? (data.rows || []).map(r => r.person).filter(p => caseRows.some(c => (c.ratios || {})[p] > 0))
+    : [me];
+  document.getElementById('m-ps-cases-title').textContent = canSeeAll ? '個案淨利（' + caseRows.length + ' 案）' : '我參與的個案（' + caseRows.length + ' 案）';
+  const casesBox = document.getElementById('m-ps-cases');
+  casesBox.textContent = '';
+  if (!caseRows.length) casesBox.appendChild(mobileEl('div', 'm-empty', '目前沒有未結算的個案'));
+  else {
+    const wrap = mobileEl('div', 'm-ps-table-wrap');
+    const table = mobileEl('table', 'profit-table m-ps-table');
+    // 業主／財務：稅後淨利在前，接著每個人分到多少；合夥人：自己分到多少放第一欄。
+    const shareCols = people.map(p => [canSeeAll ? psPersonName(p) : '我的分潤', c => c.caseNet * ((c.ratios || {})[p] || 0), 'share']);
+    const cols = canSeeAll
+      ? [['稅後淨利', c => c.caseNet, 'strong'], ...shareCols]
+      : [...shareCols, ['我的比例', c => ((c.ratios || {})[me] || 0), 'ratio'], ['稅後淨利', c => c.caseNet, 'strong']];
+    cols.push(['毛利', c => c.gross, ''], ['開銷', c => c.ohShare, 'neg'], ['預留稅', c => c.taxReserve, 'neg']);
+    const thead = table.createTHead().insertRow();
+    thead.appendChild(mobileEl('th', 'm-ps-name', '個案'));
+    cols.forEach(([label]) => thead.appendChild(mobileEl('th', '', label)));
+    const tbody = table.createTBody();
+    const fmtCol = (kind, v) => kind === 'ratio' ? Math.round(v * 100) + '%' : cell(v);
+    caseRows.forEach(c => {
+      const tr = tbody.insertRow();
+      const name = mobileEl('td', 'm-ps-name');
+      name.appendChild(mobileEl('div', 'm-ps-case', c.name || c.code));
+      name.appendChild(mobileEl('div', 'm-ps-code', c.code));
+      tr.appendChild(name);
+      cols.forEach(([, fn, kind]) => {
+        const v = fn(c);
+        tr.appendChild(mobileEl('td', 'm-ps-num ' + kind + (kind !== 'ratio' && v < 0 ? ' minus' : ''), fmtCol(kind, v)));
+      });
+    });
+    const foot = table.createTFoot().insertRow();
+    foot.appendChild(mobileEl('td', 'm-ps-name', '合計'));
+    cols.forEach(([, fn, kind]) => foot.appendChild(mobileEl('td', 'm-ps-num ' + kind, kind === 'ratio' ? '' : cell(caseRows.reduce((s, c) => s + fn(c), 0)))));
+    wrap.appendChild(table);
+    casesBox.appendChild(wrap);
+    casesBox.appendChild(mobileEl('div', 'm-note', '左右滑看每個人分到多少、毛利、開銷、預留稅。'));
+  }
+
+  // 3. 最下面：每個人還可以領多少（尚可領取 = 分潤 − 已領分潤 − 薪資扣抵 − 結案後抵扣；領超過顯示「已多領」）。
   const rows = canSeeAll ? data.rows : data.rows.filter(r => r.person === currentUser.id);
   document.getElementById('m-ps-people-title').textContent = canSeeAll ? '每人分潤（尚可領取）' : '我的分潤（尚可領取）';
   const box = document.getElementById('m-ps-people');
@@ -1064,7 +1117,6 @@ function mobileRenderProfitShare() {
     const card = mobileEl('div', 'm-card');
     const top = mobileEl('div', 'm-card-top');
     top.appendChild(mobileEl('span', 'm-card-title', r.name || r.person));
-    // 從領的人的角度：大數字是「尚可領取」（= 分潤 − 已領分潤 − 薪資扣抵 − 結案後抵扣）；領超過時顯示「已多領」。
     const over = r.unpaid < 0;
     const amtBox = mobileEl('span', 'm-ps-claim' + (over ? ' over' : ''));
     amtBox.appendChild(mobileEl('span', 'm-ps-claim-label', over ? '已多領' : '尚可領取'));

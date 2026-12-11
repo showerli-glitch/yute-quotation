@@ -703,7 +703,7 @@ await page.evaluate(() => mobileGo('finance'));
 await page.click('#m-f-profitshare');
 st = await state(page);
 const ps = await page.evaluate(() => { const d = psComputeData(); return { total: document.getElementById('m-ps-total').hidden, rows: document.querySelectorAll('#m-ps-people .m-card').length, expectRows: d.rows.length, text: document.getElementById('m-ps-total').innerText }; });
-check('淨利潤摘要（業主）：自有頁面、合計卡片、每人一張卡（與 psComputeData 一致）', st.page === 'mprofitshare' && st.tab === 'finance' && !ps.total && ps.rows === ps.expectRows && ps.text.includes('合計淨利'), ps);
+check('淨利潤摘要（業主）：自有頁面、合計卡片、每人一張卡（與 psComputeData 一致）', st.page === 'mprofitshare' && st.tab === 'finance' && !ps.total && ps.rows === ps.expectRows && ps.text.includes('稅後個案淨利'), ps);
 const psCards = await page.evaluate(() => {
   const d = psComputeData();
   const money = v => '$ ' + Math.abs(Math.round(Number(v) || 0)).toLocaleString('zh-TW');
@@ -719,6 +719,18 @@ const psCards = await page.evaluate(() => {
 const psDesk = await page.evaluate(() => { renderProfitShare(); const html = document.getElementById('ps-container').innerHTML; return { claim: html.includes('>尚可領取</th>'), oldHead: html.includes('>未領</th>'), note: html.includes('已領分潤：'), oldNote: html.includes('已付款分潤款') }; });
 check('電腦版人員分潤表：欄名「尚可領取」、備註「已領分潤」', psDesk.claim && !psDesk.oldHead && psDesk.note && !psDesk.oldNote, psDesk);
 check('淨利潤摘要卡片：大數字是「尚可領取」（＝未領），明細有分潤、已領合計（已領分潤＋薪資扣抵）；領超過顯示「已多領」正數、紅字', psCards.title === '每人分潤（尚可領取）' && psCards.ok && psCards.neg.label === '已多領' && psCards.neg.amt === '$ 269,400' && psCards.neg.over, psCards);
+const psLayout = await page.evaluate(() => {
+  const d = psComputeData();
+  const head = [...document.querySelectorAll('#m-ps-cases thead th')].map(t => t.textContent);
+  const body = document.querySelectorAll('#m-ps-cases tbody tr').length;
+  const foot = [...document.querySelectorAll('#m-ps-cases tfoot td')].map(t => t.textContent);
+  const order = [...document.querySelectorAll('#page-mprofitshare .m-body > *')].map(e => e.id).filter(Boolean);
+  const kpi = [...document.querySelectorAll('#m-ps-total .kpi-label')].map(e => e.textContent);
+  const cell = v => { const n = Math.round(Number(v) || 0); return (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('zh-TW'); };
+  const wrap = document.querySelector('.m-ps-table-wrap');
+  return { head, body, expectBody: d.caseRows.length, footNet: foot[1], expectNet: cell(d.caseRows.reduce((s, c) => s + c.caseNet, 0)), order, kpi, scrolls: wrap.scrollWidth > wrap.clientWidth, pageOverflow: document.documentElement.scrollWidth - innerWidth };
+});
+check('淨利潤手機版（照成本控制表）：上方 2×2 數字卡 → 個案淨利表（每案一列、合計＝各案加總、可左右滑）→ 最下面每人尚可領取', JSON.stringify(psLayout.kpi) === JSON.stringify(['稅後個案淨利', '公司開銷', '預留營所稅', '公司保留']) && psLayout.head[0] === '個案' && psLayout.head[1] === '稅後淨利' && psLayout.head.includes('彭俞豪') && psLayout.body === psLayout.expectBody && psLayout.footNet === psLayout.expectNet && psLayout.order.indexOf('m-ps-cases') > psLayout.order.indexOf('m-ps-total') && psLayout.order.indexOf('m-ps-people') > psLayout.order.indexOf('m-ps-cases') && psLayout.scrolls && psLayout.pageOverflow <= 0, psLayout);
 await page.click('#page-mprofitshare .m-submit.alt');
 check('「看完整儀表」開啟原本的淨利潤儀表', (await page.evaluate(() => currentPage)) === 'profitshare');
 await page.setViewportSize({ width: 1440, height: 900 });
@@ -730,6 +742,8 @@ H.setScenario('M-node5(peng)');
 ctx = await newContext('peng@yutesign.com', { fixedTime: NOW });
 page = await openPhone(ctx);
 const pengPs = await page.evaluate(() => { if (!canAccess('profitshare')) return { access: false }; mobileOpenProfitShare(); return { access: true, total: document.getElementById('m-ps-total').hidden, names: [...document.querySelectorAll('#m-ps-people .m-card-title')].map(e => e.textContent) }; });
+const pengLayout = await page.evaluate(() => { if (!canAccess('profitshare')) return { access: false }; const d = psComputeData(); return { access: true, head: [...document.querySelectorAll('#m-ps-cases thead th')].map(t => t.textContent), rows: document.querySelectorAll('#m-ps-cases tbody tr').length, expect: d.caseRows.filter(c => (c.ratios || {}).peng > 0).length }; });
+check('淨利潤手機版（非業主）：個案表第一個數字欄是「我的分潤」、只列自己有分潤的個案、看不到別人的欄位', !pengLayout.access || (pengLayout.head[1] === '我的分潤' && pengLayout.rows === pengLayout.expect && !pengLayout.head.includes('李鎮宇') && !pengLayout.head.includes('連星羽')), pengLayout);
 check('淨利潤摘要（非業主）：看不到合計、只看到自己', !pengPs.access || (pengPs.total === true && pengPs.names.every(n => n === '彭俞豪')), pengPs);
 await ctx.close();
 
