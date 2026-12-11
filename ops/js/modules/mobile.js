@@ -1108,7 +1108,7 @@ async function mobileCompleteLogin(accessToken) {
     const res = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', { headers: { Authorization: 'Bearer ' + accessToken } });
     const profile = await res.json();
     const email = String(profile.email || '').toLowerCase();
-    const user = opsAuthUserByEmail(email) || await opsAuthUserFromCloud(accessToken, email);
+    const user = opsAuthUserByEmail(email);
     if (!user) {
       opsAuthSetLoading(false);
       opsAuthSetError(`此帳號尚未開通 OPS：${email || '未知帳號'}`);

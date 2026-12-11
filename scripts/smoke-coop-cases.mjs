@@ -115,6 +115,19 @@ const pay = await page.evaluate(code => {
 }, code);
 check('建立分配應付：金額＝分配額 × 1.05、待付款、類型「合作案分配款」、不算工程成本',
   pay && pay.amount === P['顏志洋'].pay && pay.status === 'approved' && pay.partner === '顏志洋' && pay.invoice === true && pay.cost === false, pay);
+const noInvoiceYet = await page.evaluate(code => coopLedger(CASES.find(x => x.code === code)).vatRows.find(x => x.period === '2026-11~12').payoutInput, code);
+check('分配款發票還沒收到（待補）：不算進項', noInvoiceYet === 0, noInvoiceYet);
+// 應付帳款「編輯」再存檔：類型、個案、夥伴對應都不能跑掉
+const edited = await page.evaluate(code => {
+  const p = PAYABLES.find(x => x.case === code && x.paymentType === 'coop_payout');
+  openEditPayableModal(p.id);
+  const shown = document.getElementById('ap-add-payment-type').value;
+  document.getElementById('ap-add-note').value = 'QA編輯';
+  submitAddPayable();
+  return { shown, type: p.paymentType, case: p.case, partnerId: p.coopPartnerId, note: p.note, cost: isProjectCostPayment(p) };
+}, code);
+check('編輯分配款應付再存檔：還是「合作案分配款」、個案和夥伴對應不變、不算工程成本',
+  edited.shown === 'coop_payout' && edited.type === 'coop_payout' && edited.case === code && !!edited.partnerId && edited.note === 'QA編輯' && edited.cost === false, edited);
 const L2 = await page.evaluate(code => {
   const p = PAYABLES.find(x => x.case === code && x.paymentType === 'coop_payout');
   p.status = 'paid'; p.doneDate = '2026-12-08'; p.receipt = '有';
@@ -125,6 +138,19 @@ const L2 = await page.evaluate(code => {
 const payoutVat = Math.round(P['顏志洋'].pay / 1.05 * 0.05);
 check('分配款付了：5% 算進本案進項，營業稅少繳；可分配不變；顏志洋還沒付＝0',
   L2.payoutInput === payoutVat && L2.owed === 56500 - payoutVat && L2.profit === profit && L2.yan.remaining === 0 && L2.yan.paid === P['顏志洋'].pay, L2);
+
+// 夥伴改名字：已付的分配款還是對得上（用固定代號）
+const renamed = await page.evaluate(code => {
+  coopOpen(code);
+  document.querySelectorAll('#coop-partner-rows .coop-p-name')[2].value = '顏志洋（改名）';
+  coopSaveSettings(code);
+  const yan = coopLedger(CASES.find(x => x.code === code)).partners[2];
+  const html = document.getElementById('coop-container').innerHTML;
+  document.querySelectorAll('#coop-partner-rows .coop-p-name')[2].value = '顏志洋';
+  coopSaveSettings(code);
+  return { name: yan.name, paid: yan.paid, remaining: yan.remaining, button: html.includes('coopCreatePayout') && /coopCreatePayout\('[^']+',2\)/.test(html) };
+}, code);
+check('夥伴改名字：已付的分配款照樣算他的，不會再出現建立分配應付', renamed.name === '顏志洋（改名）' && renamed.paid === P['顏志洋'].pay && renamed.remaining === 0 && !renamed.button, renamed);
 
 // 6. 營業稅轉國泰 → 資金試算多一行「合作案稅款」
 await page.evaluate(code => coopRecordTransfer(code, 'vat', '2026-11~12'), code);
@@ -144,6 +170,19 @@ const filed = await page.evaluate(() => {
   return hit;
 });
 check('那一期登錄繳納後，合作案稅款不再扣', filed === false);
+
+// 營所稅：照所得年度（發票年度）算申報期限，不看轉帳日期
+const it = await page.evaluate(code => {
+  coopRecordTransfer(code, 'income_tax');
+  const c = CASES.find(x => x.code === code);
+  const t = c.coop.transfers.find(x => x.kind === 'income_tax');
+  t.date = '2027-01-10';
+  const held = coopTaxHeldByCompany('2026-12-11').find(x => x.t === t);
+  const line = cashCompute().lines.find(x => x.label.startsWith('合作案稅款'));
+  c.coop.transfers = c.coop.transfers.filter(x => x !== t);
+  return { year: t.year, amount: t.amount, due: held?.due, inLine: !!line && line.amount === 47250 + (56500 - Math.round(256660 / 1.05 * 0.05)) };
+}, code);
+check('營所稅轉國泰：記所得年度 2026，申報期限 2027-05-31（就算 2027 年才轉）', it.year === '2026' && it.amount === 47250 && it.due === '2027-05-31' && it.inLine, it);
 
 // 7. 宇德那份轉回國泰：公司開銷記一筆負數；刪除轉帳紀錄一起拿掉
 await page.evaluate(code => coopRecordTransfer(code, 'company'), code);
@@ -183,24 +222,21 @@ await page.evaluate(({ code }) => {
   saveData();
 }, { code });
 check('設定：夥伴可以連結系統帳號', await page.evaluate(code => CASES.find(x => x.code === code).coop.partners[0].employeeId === 'emp_qa_zhou', code));
+check('原本有個別權限的員工改成合作夥伴：權限一律用合作夥伴範本', await page.evaluate(() => {
+  const emp = EMPLOYEES.find(e => e.id === 'peng'); const keepRole = emp.accessRole; const keepUser = currentUser;
+  emp.accessRole = 'partner'; currentUser = { ...USERS.find(u => u.id === 'peng') };
+  try { return permissionLevel('payroll') === 'none' && permissionLevel('dashboard') === 'none' && permissionLevel('payreq') === 'view_profit_cases_apply_self' && canCreateCaseFor('peng') === false && !!USER_PERMISSIONS.peng; }
+  finally { emp.accessRole = keepRole; currentUser = keepUser; }
+}));
+// 這台電腦的本機快取（裝置上已經有最新員工名單，見 known-issues #1 的替代做法）
+const deviceCache = await page.evaluate(() => localStorage.getItem('yutesign_ops_v2'));
 await waitSynced(page);
 await ctx.close();
 
 H.setScenario('B-partner(QA周宗緯)');
 const pctx = await newContext('qa.zhou@yutesign.com', { fixedTime: new Date('2026-12-11T10:00:00+08:00') });
-// 新裝置第一次登入：本機資料還沒有這位員工，要讀雲端員工主檔才認得（按「使用 Google 帳號登入」）。
-const loginFresh = async ctx => {
-  const pg = await ctx.newPage();
-  pg.on('pageerror', e => check('沒有頁面錯誤', false, String(e)));
-  await pg.goto(`http://127.0.0.1:${portArg}/ops/`, { waitUntil: 'load' });
-  await pg.waitForFunction(() => typeof opsStartGoogleLogin === 'function' && document.getElementById('ops-login-btn') && !document.getElementById('ops-login-btn').disabled, null, { timeout: 15000 });
-  const before = await pg.evaluate(() => !!opsReadAuthSession());
-  await pg.evaluate(() => opsStartGoogleLogin());
-  return { pg, before };
-};
-const { pg: pp, before: hadSession } = await loginFresh(pctx);
-await H.waitReady(pp);
-check('新裝置：本機資料沒有這位夥伴，按 Google 登入後讀雲端員工主檔，可以登入', hadSession === false && await pp.evaluate(() => currentUser?.id === 'emp_qa_zhou'), { hadSession });
+await pctx.addInitScript(data => { if (!localStorage.getItem('yutesign_ops_v2')) localStorage.setItem('yutesign_ops_v2', data); }, deviceCache);
+const pp = await openApp(pctx);
 acceptDialogs(pp);
 const view = await pp.evaluate(code => {
   const vis = id => { const el = document.getElementById(id); return !!el && el.style.display !== 'none'; };
@@ -229,10 +265,13 @@ await pctx.close();
 
 H.setScenario('C-not-enabled(qa.nobody)');
 const nctx = await newContext('qa.nobody@yutesign.com', { fixedTime: new Date('2026-12-11T10:00:00+08:00') });
-const { pg: np } = await loginFresh(nctx);
+const np = await nctx.newPage();
+await np.goto(`http://127.0.0.1:${portArg}/ops/`, { waitUntil: 'load' });
+await np.waitForFunction(() => typeof opsStartGoogleLogin === 'function' && !document.getElementById('ops-login-btn').disabled, null, { timeout: 15000 });
+await np.evaluate(() => opsStartGoogleLogin());
 await np.waitForTimeout(1500);
 const refused = await np.evaluate(() => ({ pending: document.body.classList.contains('auth-pending'), err: (document.getElementById('ops-auth-error')?.textContent || '').includes('此帳號尚未開通 OPS'), fb: firebase.auth().currentUser }));
-check('雲端員工主檔也沒有的帳號：不能登入、登出 Firebase', refused.pending && refused.err && !refused.fb, refused);
+check('沒有開通的公司帳號：不能登入、不會讀雲端資料', refused.pending && refused.err && !(await np.evaluate(() => typeof opsCloudReady !== 'undefined' && opsCloudReady)), refused);
 await nctx.close();
 
 const fails = await H.finish(outJson);

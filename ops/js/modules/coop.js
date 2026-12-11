@@ -45,6 +45,9 @@ function coopIsCase(c) { return !!c && c.caseType === COOP_CASE_TYPE; }
 function coopIsCaseCode(code) { return !!code && coopIsCase(CASES.find(c => c.code === code)); }
 function coopIsPartnerUser() { return currentUser?.roleCode === 'PARTNER'; }
 function coopPartners(c) { return Array.isArray(c?.coop?.partners) ? c.coop.partners : []; }
+// 每位夥伴有固定代號（改名字也不變），分配款用代號對應；舊資料沒有代號的照名字對。
+function coopNewPartnerId() { return `pt${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`; }
+function coopPartnerOwnsPayout(pt, p) { return p.coopPartnerId ? p.coopPartnerId === pt.id : p.coopPartner === pt.name; }
 function coopUserIsPartnerOf(c, userId = currentUser?.id) {
   return !!userId && coopIsCase(c) && coopPartners(c).some(p => p.employeeId && p.employeeId === userId);
 }
@@ -92,7 +95,7 @@ function coopVisibleCases() {
         caseType: COOP_CASE_TYPE, profitSplit: '不分潤', excludeFromProfitReports: true,
         reconciliationNote: '合作案：錢走合作案專戶，不算宇德自己的錢；不進分潤、淨利潤、公司開銷分攤。營業稅、營所稅、分配在「合作案」頁。',
         coop: {
-          partners: (last ? coopPartners(last) : COOP_DEFAULT_PARTNERS).map(p => ({ ...p })),
+          partners: (last ? coopPartners(last) : COOP_DEFAULT_PARTNERS).map(p => ({ ...p, id: coopNewPartnerId() })),
           account: last?.coop?.account || (CASH_ITEMS.find(i => i.kind === 'account' && i.coop)?.id ?? ''),
           transfers: [],
         },
@@ -133,6 +136,48 @@ function coopVisibleCases() {
   window.renderCurrentPage = function () {
     originalRender.apply(this, arguments);
     if (currentPage === 'coop') coopRender();
+  };
+  // 合作夥伴的權限一律用固定範本：就算這個人以前有個別權限（例如原本是員工），也不會沿用。
+  const originalPermissionLevel = window.permissionLevel;
+  window.permissionLevel = function (page) {
+    const emp = currentUser ? EMPLOYEES.find(e => e.id === currentUser.id) : null;
+    if (emp && employeeAccessRole(emp) === 'partner') return EMP_ACCESS_PERMISSION_TEMPLATES.partner[page] || 'none';
+    return originalPermissionLevel.apply(this, arguments);
+  };
+  const originalCanCreateCaseFor = window.canCreateCaseFor;
+  window.canCreateCaseFor = function (empId) {
+    const emp = EMPLOYEES.find(e => e.id === empId);
+    if (emp && employeeAccessRole(emp) === 'partner') return false;
+    return originalCanCreateCaseFor.apply(this, arguments);
+  };
+  // 應付帳款編輯「合作案分配款」：類型選單沒有這一項，存檔會被改成一般廠商款、個案被清掉。
+  // 選單加一個隱藏選項讓編輯時顯示正確；存檔後把類型、個案、夥伴對應還原。
+  const ensurePayoutOption = () => {
+    const sel = document.getElementById('ap-add-payment-type');
+    if (sel && ![...sel.options].some(o => o.value === 'coop_payout')) {
+      const o = document.createElement('option');
+      o.value = 'coop_payout'; o.textContent = '合作案分配款'; o.hidden = true;
+      sel.appendChild(o);
+    }
+  };
+  const originalSubmitPayable = window.submitAddPayable;
+  window.submitAddPayable = function () {
+    const editId = document.getElementById('ap-edit-id')?.value;
+    const row = editId ? PAYABLES.find(x => x.id === parseInt(editId)) : null;
+    const keep = row && row.paymentType === 'coop_payout'
+      ? { case: row.case, caseName: row.caseName, coopPartner: row.coopPartner, coopPartnerId: row.coopPartnerId, coopInvoice: row.coopInvoice } : null;
+    const result = originalSubmitPayable.apply(this, arguments);
+    if (keep && PAYABLES.includes(row) && (row.paymentType !== 'coop_payout' || row.case !== keep.case)) {
+      Object.assign(row, keep, { paymentType: 'coop_payout' });
+      saveData();
+      if (typeof renderPayable === 'function') renderPayable();
+    }
+    return result;
+  };
+  const originalOpenEditPayable = window.openEditPayableModal;
+  window.openEditPayableModal = function () {
+    ensurePayoutOption();
+    return originalOpenEditPayable.apply(this, arguments);
   };
   // 合作夥伴不打卡、不分潤，權限固定用合作夥伴範本（員工管理的權限矩陣不套用在合作夥伴身上）。
   const originalSubmitEmployee = window.submitEmployee;
@@ -197,7 +242,7 @@ function coopLedger(c) {
   invoiced.forEach(r => { const p = at(r.invoiceDate); if (p) p.output += coopVat(r.invoiceAmt); });
   costRows.filter(p => p.receipt === '有').forEach(p => { const row = at(coopPayableDate(p)); if (row) row.input += coopVat(p.amount); });
   expRows.filter(e => e.receipt === '發票').forEach(e => { const row = at(e.date || (e.month ? e.month + '-01' : '')); if (row) row.input += coopVat(e.amount); });
-  payoutRows.filter(p => p.coopInvoice).forEach(p => { const row = at(coopPayableDate(p)); if (row) row.payoutInput += coopVat(p.amount); });
+  payoutRows.filter(p => p.coopInvoice && p.receipt === '有').forEach(p => { const row = at(coopPayableDate(p)); if (row) row.payoutInput += coopVat(p.amount); });
   let carry = 0;
   let carryNoPayout = 0;
   let vatNoPayout = 0;
@@ -223,7 +268,7 @@ function coopLedger(c) {
       const done = coopSum(coopTransfers(c, 'company'), t => t.amount);
       return { ...pt, share, pay: share, paid: done, scheduled: 0, remaining: Math.max(0, share - done) };
     }
-    const mine = payoutRows.filter(p => p.coopPartner === pt.name);
+    const mine = payoutRows.filter(p => coopPartnerOwnsPayout(pt, p));
     const pay = pt.invoice ? Math.round(share * 1.05) : share;
     const paid = coopSum(mine.filter(p => p.status === 'paid'), p => p.amount);
     const scheduled = coopSum(mine.filter(p => p.status !== 'paid'), p => p.amount);
@@ -249,8 +294,8 @@ function coopTaxHeldByCompany(today = localDateKey()) {
       if (!filed) rows.push({ c, t, label: `${c.name} 營業稅 ${t.period}`, due: coopVatDue(t.period) });
     });
     coopTransfers(c, 'income_tax').forEach(t => {
-      // 營所稅隔年 5/31 申報；過了就當已繳。
-      const year = String(t.date || '').slice(0, 4);
+      // 營所稅照所得年度（發票年度）隔年 5/31 申報；過了就當已繳。舊紀錄沒有年度的才用轉帳日期。
+      const year = String(t.year || t.date || '').slice(0, 4);
       const due = `${Number(year) + 1}-05-31`;
       if (year && due >= today) rows.push({ c, t, label: `${c.name} 營所稅（${year}）`, due });
     });
@@ -368,7 +413,7 @@ function coopDetailHtml(c) {
   const transfers = coopTransfers(c);
   const log = transfers.length ? `<div class="card" style="padding:0;margin-bottom:12px;overflow:auto"><div style="padding:10px 14px;font-weight:700;font-size:13px">轉到國泰的紀錄</div>
     <table style="width:100%;border-collapse:collapse"><tbody>${transfers.slice().sort((a, b) => String(b.date).localeCompare(String(a.date))).map(t => `<tr>
-      <td style="${COOP_TD}">${coopEsc(t.date)}</td><td style="${COOP_TD}">${t.kind === 'vat' ? `營業稅 ${coopEsc(t.period)}` : t.kind === 'income_tax' ? '營所稅' : '宇德分回（公司收入）'}</td>
+      <td style="${COOP_TD}">${coopEsc(t.date)}</td><td style="${COOP_TD}">${t.kind === 'vat' ? `營業稅 ${coopEsc(t.period)}` : t.kind === 'income_tax' ? `營所稅${t.year ? `（${coopEsc(t.year)} 年所得）` : ''}` : '宇德分回（公司收入）'}</td>
       <td style="${COOP_TD};${COOP_NUM}">${coopMoney(t.amount)}</td><td style="${COOP_TD};color:var(--text3)">${coopEsc(t.by || '')}</td>
       <td style="${COOP_TD}">${manage ? `<button class="btn btn-ghost btn-sm" onclick="coopUndoTransfer('${code}','${coopEsc(t.id)}')">刪除</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '';
 
@@ -379,7 +424,7 @@ function coopDetailHtml(c) {
 function coopSettingsHtml(c) {
   const accounts = CASH_ITEMS.filter(i => i.kind === 'account');
   const partnerEmps = EMPLOYEES.filter(e => employeeAccessRole(e) === 'partner' && empEffectiveStatus(e) !== '已離職');
-  const rows = coopPartners(c).map((p, i) => `<tr>
+  const rows = coopPartners(c).map((p, i) => `<tr data-id="${coopEsc(p.id || '')}">
     <td style="${COOP_TD}"><input class="form-input coop-p-name" value="${coopEsc(p.name)}" style="width:110px" ${p.company ? 'readonly' : ''}></td>
     <td style="${COOP_TD}"><input class="form-input coop-p-ratio" value="${coopEsc(p.ratio)}" style="width:60px;text-align:right">%</td>
     <td style="${COOP_TD}">${p.company ? '<span style="font-size:11px;color:var(--text3)">宇德</span><input type="hidden" class="coop-p-company" value="1">' : `<label style="font-size:12px"><input type="checkbox" class="coop-p-invoice" ${p.invoice ? 'checked' : ''}> 能開發票</label>`}</td>
@@ -414,9 +459,10 @@ function coopSaveSettings(code) {
   if (!coopIsCase(c)) return;
   const partners = [...document.querySelectorAll('#coop-partner-rows tr')].map(tr => {
     const name = tr.querySelector('.coop-p-name')?.value.trim() || '';
+    const id = tr.dataset.id || coopNewPartnerId();
     const ratio = Number(String(tr.querySelector('.coop-p-ratio')?.value || '').replace(/[^0-9.]/g, ''));
-    if (tr.querySelector('.coop-p-company')) return { name: COOP_COMPANY_NAME, ratio, company: true };
-    return { name, ratio, invoice: !!tr.querySelector('.coop-p-invoice')?.checked, employeeId: tr.querySelector('.coop-p-emp')?.value || '' };
+    if (tr.querySelector('.coop-p-company')) return { id, name: COOP_COMPANY_NAME, ratio, company: true };
+    return { id, name, ratio, invoice: !!tr.querySelector('.coop-p-invoice')?.checked, employeeId: tr.querySelector('.coop-p-emp')?.value || '' };
   });
   if (partners.some(p => !p.name)) { showToast('夥伴名字不能空白', 'error'); return; }
   if (partners.some(p => !(p.ratio > 0))) { showToast('每位夥伴的比例要大於 0', 'error'); return; }
@@ -447,8 +493,15 @@ function coopRecordTransfer(code, kind, period = '') {
   if (!(amount > 0)) { showToast('金額要大於 0', 'error'); return; }
   const date = (window.prompt('轉帳日期（YYYY-MM-DD）', localDateKey()) || '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('日期格式：2026-12-11', 'error'); return; }
+  let year = '';
+  if (kind === 'income_tax') {
+    const lastInvoiceYear = RECEIVABLES.filter(r => r && r.case === c.code && Number(r.invoiceAmt || 0) !== 0 && r.invoiceDate).map(r => String(r.invoiceDate).slice(0, 4)).sort().pop() || date.slice(0, 4);
+    year = (window.prompt('這筆營所稅是哪一年的所得（發票年度，隔年 5 月申報）', lastInvoiceYear) || '').trim();
+    if (!/^\d{4}$/.test(year)) { showToast('年度格式：2026', 'error'); return; }
+  }
   const before = auditClone(c);
   const t = { id: `ct${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, kind, period: kind === 'vat' ? period : '', amount, date, by: currentUser?.name || '' };
+  if (year) t.year = year;
   if (kind === 'company') {
     // 宇德那份＝公司收入：記成轉帳那個月的公司開銷負數，抵開銷。那個月已經結算過的，留到下次結算一起算。
     const month = date.slice(0, 7);
@@ -501,7 +554,7 @@ function coopCreatePayout(code, index) {
   const row = {
     id: pyNextId++, case: c.code, caseName: c.name, vendor: p.name, summary: `合作案分配款（${p.name} ${p.ratio}%）`, amount,
     wantDate: localDateKey(), transferDate: '', doneDate: '', ticket: '', status: 'approved', paymentType: 'coop_payout',
-    coopPartner: p.name, coopInvoice: !!p.invoice, invoice: '無', receipt: p.invoice ? '待補' : '無',
+    coopPartner: p.name, coopPartnerId: p.id || '', coopInvoice: !!p.invoice, invoice: '無', receipt: p.invoice ? '待補' : '無',
     bank: coopAccountName(c), person: currentUser?.name || '', note: '',
   };
   touchRowMeta(row, true);
