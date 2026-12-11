@@ -308,8 +308,10 @@ function coopTaxHeldByCompany(today = localDateKey()) {
       // 營所稅照所得年度（發票年度）隔年 5/31 申報；過了就當已繳。舊紀錄沒有年度的才用轉帳日期。
       const year = String(t.year || t.date || '').slice(0, 4);
       const due = `${Number(year) + 1}-05-31`;
-      // 該年度營所稅已登錄繳納（稅務管理），國泰已經繳出去了，不再扣。
-      const paid = TAX_LIABILITIES.some(r => r.taxType === '營所稅' && r.status === 'paid' && String(r.period || '').startsWith(year));
+      // 該年度營所稅的結算申報已登錄繳納（稅務管理），國泰已經繳出去了，不再扣。
+      // 只認隔年以後、而且在這筆轉帳之後繳的（當年 9 月的暫繳不算年度結清）。
+      const paid = TAX_LIABILITIES.some(r => r.taxType === '營所稅' && r.status === 'paid' && String(r.period || '').startsWith(year)
+        && String(r.payDate || '') >= `${Number(year) + 1}-01-01` && String(r.payDate || '') >= String(t.date || ''));
       if (year && due >= today && !paid) rows.push({ c, t, label: `${c.name} 營所稅（${year}）`, due });
     });
   });

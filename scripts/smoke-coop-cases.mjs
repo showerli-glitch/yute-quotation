@@ -236,13 +236,15 @@ const itPaid = await page.evaluate(code => {
   const t = { id: 'qa-it', kind: 'income_tax', period: '', amount: 1000, date: '2027-01-10', year: '2026', by: 'QA' };
   c.coop.transfers.push(t);
   const before = coopTaxHeldByCompany('2027-02-01').some(x => x.t === t);
-  TAX_LIABILITIES.push({ id: 'qa-it-paid', taxType: '營所稅', period: '2026', amount: 1, status: 'paid' });
-  const after = coopTaxHeldByCompany('2027-02-01').some(x => x.t === t);
-  TAX_LIABILITIES = TAX_LIABILITIES.filter(r => r.id !== 'qa-it-paid');
+  TAX_LIABILITIES.push({ id: 'qa-it-pre', taxType: '營所稅', period: '2026', amount: 1, payDate: '2026-09-30', status: 'paid' });
+  const interim = coopTaxHeldByCompany('2027-02-01').some(x => x.t === t);
+  TAX_LIABILITIES.push({ id: 'qa-it-paid', taxType: '營所稅', period: '2026', amount: 1, payDate: '2027-05-20', status: 'paid' });
+  const after = coopTaxHeldByCompany('2027-05-25').some(x => x.t === t);
+  TAX_LIABILITIES = TAX_LIABILITIES.filter(r => !['qa-it-paid', 'qa-it-pre'].includes(r.id));
   c.coop.transfers = c.coop.transfers.filter(x => x !== t);
-  return { before, after };
+  return { before, interim, after };
 }, code);
-check('合作案營所稅：該年度營所稅登錄繳納後，資金試算不再扣', itPaid.before === true && itPaid.after === false, itPaid);
+check('合作案營所稅：當年暫繳不算結清；隔年結算申報登錄繳納後，資金試算不再扣', itPaid.before === true && itPaid.interim === true && itPaid.after === false, itPaid);
 const settledMonth = await page.evaluate(code => {
   const keep = window.psSettlementCutoffMonth;
   window.psSettlementCutoffMonth = () => '2026-12';
