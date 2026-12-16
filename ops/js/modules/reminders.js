@@ -97,7 +97,8 @@ function pyStatusCellHtml(p, baseHtml, manage) {
   const st = pyInvoiceTrackState(p);
   if (st?.state === 'due') {
     const tag = `<span class="tag remind-tag">追蹤待補發票</span>`;
-    const statusText = { pending: '待審核', approved: '待付款', paid: '已付款' }[p.status] || '';
+    // 已預約、還沒真正扣款的要照實寫「已預約 MM-DD」，不能寫成已付款。
+    const statusText = (typeof pyIsReserved === 'function' && pyIsReserved(p)) ? `已預約 ${String(p.doneDate).slice(5)}` : ({ pending: '待審核', approved: '待付款', paid: '已付款' }[p.status] || '');
     return (manage ? `<button type="button" class="remind-btn" onclick="event.stopPropagation();pyInvoiceTrackOpen(${p.id})" title="發票待補已超過一個月，按這裡處理">${tag}</button>` : tag)
       + `<div class="remind-sub">${statusText ? statusText + '・' : ''}待補 ${st.days} 天</div>`;
   }

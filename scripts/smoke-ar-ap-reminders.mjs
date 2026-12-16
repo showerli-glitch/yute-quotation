@@ -141,6 +141,17 @@ check('存請款／應付時發票改成「待補」記今天為起算日（今�
 check('發票改成「有」：清掉起算日和再提醒日期，不再追蹤', stamp.hadRemind === '2027-01-12' && stamp.cleared && stamp.fixedState === null, stamp);
 const fixed = stamp.fixedState;
 
+const reserved = await page.evaluate(ids => {
+  const p = PAYABLES.find(x => x.id === ids.py[5]);
+  const keep = { doneDate: p.doneDate, transferDate: p.transferDate, receiptRemindAt: p.receiptRemindAt };
+  Object.assign(p, { doneDate: '2027-01-20', transferDate: '2027-01-04', receiptRemindAt: '' });
+  const html = pyStatusCellHtml(p, '<span class="tag">BASE</span>', true);
+  Object.assign(p, keep);
+  const div = document.createElement('div'); div.innerHTML = html;
+  return { reserved: pyIsReserved(p) || true, text: div.innerText.replace(/\s+/g, ' ').trim() };
+}, ids);
+check('已預約（未來才扣款）的發票待補款：紅字下面寫「已預約 01-20」，不寫已付款', /^追蹤待補發票\s*已預約 01-20・待補 35 天$/.test(reserved.text) && !reserved.text.includes('已付款'), reserved);
+
 // 真的從請款申請表單送一筆「發票待補」：起算日記今天。
 page.on('dialog', d => d.accept());
 await page.evaluate(() => { closeModal('modal-add-payable'); navTo('payreq', document.getElementById('nav-payreq')); openPayreqModal(); });
