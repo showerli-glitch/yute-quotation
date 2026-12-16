@@ -210,7 +210,7 @@ const POST_SPLIT_CHANGES = {
     literalChanges: [['const OPS_AUTH_SESSION_HOURS = 4;', 'const OPS_AUTH_SESSION_HOURS = 8;']],
   },
   'ops/js/modules/payables.js': {
-    reason: 'payable vendor picker sorted by vendor code (claude/vendor-delete-and-sort); payable attachments button (claude/pwa-polish); profit payee follows 分潤領款人, stale profit-case checkboxes cleared, settled-only profit cases confirmed, duplicate-entry warnings and delete audit (claude/case-settings); 公司不固定支出連結 and the overhead link / amortization view (claude/overhead-payable-link); rent counted once and fixed overhead link kept on edit (claude/fixed-overhead-fixes); 設定附件連結 shows the row 單據 and a drop box (claude/desktop-receipt-drop); KPI totals rounded to whole dollars (claude/payable-kpi-rounding); amount inputs keep the decimal point and round to whole dollars via opsMoneyInput (claude/money-input-rounding); 已預約 badge, check completion date = 票期 and whole-series 已預約 in markPaid (claude/payable-auto-debit); next-month-onward rows folded into one toggle row in renderPayable (claude/payable-future-fold)',
+    reason: '追蹤待補發票 status cell, tab and nav badge refresh in renderPayable (claude/ar-ap-reminders); payable vendor picker sorted by vendor code (claude/vendor-delete-and-sort); payable attachments button (claude/pwa-polish); profit payee follows 分潤領款人, stale profit-case checkboxes cleared, settled-only profit cases confirmed, duplicate-entry warnings and delete audit (claude/case-settings); 公司不固定支出連結 and the overhead link / amortization view (claude/overhead-payable-link); rent counted once and fixed overhead link kept on edit (claude/fixed-overhead-fixes); 設定附件連結 shows the row 單據 and a drop box (claude/desktop-receipt-drop); KPI totals rounded to whole dollars (claude/payable-kpi-rounding); amount inputs keep the decimal point and round to whole dollars via opsMoneyInput (claude/money-input-rounding); 已預約 badge, check completion date = 票期 and whole-series 已預約 in markPaid (claude/payable-auto-debit); next-month-onward rows folded into one toggle row in renderPayable (claude/payable-future-fold)',
     changed: ['openAddPayableModal', 'openEditPayableModal', 'renderPayable', 'apTogglePaymentType', 'submitAddPayable', 'deletePayableConfirm', 'markPaid', 'pyRebuildAdditionalPayableOverhead', 'openLinks', 'updatePayableStats', 'confirmApprove', 'apUpdateAmortizationPreview'],
     appendedAfter: '\n// ── Post-split additions (not part of the verbatim move) ──',
   },
@@ -228,8 +228,8 @@ const POST_SPLIT_CHANGES = {
     appendedAfter: '\n// ── Post-split additions (not part of the verbatim move) ──',
   },
   'ops/js/modules/receivables.js': {
-    reason: 'duplicate-entry warnings and delete audit (claude/case-settings); 待開發票 card also counts open 開票待辦 requests (claude/invoice-card-count); amount inputs round to whole dollars via opsMoneyInput (claude/money-input-rounding)',
-    changed: ['submitAddReceivable', 'deleteReceivableConfirm', 'updateReceivableStats', 'confirmInvoiceOnly', 'confirmCollected'],
+    reason: '查帳提醒 status cell, 查帳提醒 tab and nav badge refresh (claude/ar-ap-reminders); duplicate-entry warnings and delete audit (claude/case-settings); 待開發票 card also counts open 開票待辦 requests (claude/invoice-card-count); amount inputs round to whole dollars via opsMoneyInput (claude/money-input-rounding)',
+    changed: ['submitAddReceivable', 'deleteReceivableConfirm', 'updateReceivableStats', 'confirmInvoiceOnly', 'confirmCollected', 'renderReceivable'],
   },
   'ops/js/modules/cases.js': {
     reason: '預估毛利率 field for the cash position module (claude/case-settings); 合約追加減 rows and contract total used in detail, overview and dashboard KPI (claude/contract-changes); closedDate uses the local date and 不分潤 cases open the shareholder close dialog (claude/profit-close-case)',

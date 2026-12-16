@@ -82,6 +82,7 @@ function renderReceivable() {
     const collected = receivableIsCollected(r);
     if (rvTab_current === 'collected' && !collected) return false;
     if (rvTab_current === 'pending' && collected) return false;
+    if (rvTab_current === 'audit' && rvAuditState(r)?.state !== 'due') return false;
     return true;
   }), sortMode, receivableDate, r => r.buyer, r => receivableExpectedAmount(r));
   const statusLabel = {pending:'待收款', collected:'已入帳'};
@@ -134,7 +135,7 @@ function renderReceivable() {
             onblur="this.style.background='transparent';this.style.border='none';rvUpdateNote(${r.id},this.value)"
             onkeydown="if(event.key==='Enter')this.blur()">
         </td>
-        <td class="rv-col-status" style="padding:10px 14px;text-align:center"><span class="tag ${receivableIsCollected(r)?'tag-done':'tag-pending'}">${receivableIsCollected(r)?'已入帳':'待入帳'}</span></td>
+        <td class="rv-col-status" style="padding:10px 14px;text-align:center">${rvStatusCellHtml(r, manage)}</td>
         <td class="rv-col-actions" style="padding:10px 14px;text-align:center;white-space:nowrap">
           <div style="display:flex;align-items:center;justify-content:center;gap:4px">
             ${manage ? `<button class="btn btn-ghost btn-sm" style="font-size:11px;padding:2px 7px" onclick="event.stopPropagation();openInvoice(${r.id})" title="開立發票／標記收款">📄</button>
@@ -144,6 +145,7 @@ function renderReceivable() {
       </tr>`).join('');
   }
   updateReceivableStats(statsRows, yearRows);
+  updateRemindNavBadges();
 }
 
 function updateReceivableStats(scopeRows = null, yearScopeRows = null) {

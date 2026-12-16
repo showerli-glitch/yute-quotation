@@ -14,10 +14,10 @@
 <link rel="icon" type="image/svg+xml" href="https://showerli-glitch.github.io/yute-quotation/ops/favicon.svg?v=202606221952">
 <link rel="icon" href="https://showerli-glitch.github.io/yute-quotation/ops/favicon.ico?v=202606221952" sizes="any">
 <link rel="icon" type="image/png" href="https://showerli-glitch.github.io/yute-quotation/ops/favicon.png?v=202606221952">
-<link rel="stylesheet" href="styles/invoicerequest.css?v=bc998a9f">
-<link rel="stylesheet" href="styles/mobile.css?v=bc998a9f">
-<link rel="stylesheet" href="styles/receipts.css?v=bc998a9f">
-<link rel="manifest" href="manifest.webmanifest?v=bc998a9f">
+<link rel="stylesheet" href="styles/invoicerequest.css?v=8d4fbb76">
+<link rel="stylesheet" href="styles/mobile.css?v=8d4fbb76">
+<link rel="stylesheet" href="styles/receipts.css?v=8d4fbb76">
+<link rel="manifest" href="manifest.webmanifest?v=8d4fbb76">
 <meta name="theme-color" content="#123D33">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -282,6 +282,12 @@ body.auth-pending .auth-screen{display:flex}
   border-radius:10px;padding:1px 7px;
   font-family:'DM Mono',monospace;
 }
+/* 應收查帳提醒、應付追蹤待補發票 */
+.tag.remind-tag{background:var(--error-bg, rgba(192,57,43,.12));color:var(--error);border:1px solid var(--error);font-weight:700}
+.remind-btn{background:none;border:0;padding:0;cursor:pointer}
+.remind-sub{font-size:10px;color:var(--text3);margin-top:3px;line-height:1.3}
+.btn.remind-pill{border:1px solid var(--error);color:var(--error)}
+.btn.remind-pill.btn-primary{background:var(--error);color:#fff}
 .nav-badge.green{background:var(--success-bg);color:var(--success);border-color:rgba(110,184,148,0.3)}
 
 .sidebar-resizer{
@@ -1165,9 +1171,11 @@ body.auth-pending .auth-screen{display:flex}
     </div>
     <div class="nav-item" id="nav-payable" onclick="navTo('payable',this)">
       <span class="nav-icon">◷</span>應付帳款
+      <span class="nav-badge" id="badge-payable" style="display:none"></span>
     </div>
     <div class="nav-item" id="nav-receivable" onclick="navTo('receivable',this)">
       <span class="nav-icon">◶</span>應收帳款
+      <span class="nav-badge" id="badge-receivable" style="display:none"></span>
     </div>
 
     <div class="nav-section" id="nav-sec-engineering">工程</div>
@@ -1722,6 +1730,7 @@ body.auth-pending .auth-screen{display:flex}
         <button class="btn btn-ghost  btn-sm py-tab"        data-tab="pending"  onclick="pyTab(this,'pending')">待審核 <span id="py-badge-pending" style="background:var(--accent);color:#000;border-radius:10px;padding:1px 6px;font-size:10px;margin-left:2px">3</span></button>
         <button class="btn btn-ghost  btn-sm py-tab"        data-tab="approved" onclick="pyTab(this,'approved')">待付款</button>
         <button class="btn btn-ghost  btn-sm py-tab"        data-tab="paid"     onclick="pyTab(this,'paid')">已付款</button>
+        <button class="btn btn-ghost  btn-sm py-tab remind-pill" data-tab="invtrack" onclick="pyTab(this,'invtrack')" style="display:none">追蹤待補發票 (<span id="py-tab-invtrack-count">0</span>)</button>
       </div>
       <input class="search-input" id="py-search" placeholder="搜尋廠商、摘要、金額、日期、銀行…" oninput="renderPayable()" style="height:32px">
       <select class="filter-select" id="py-filter-case" onchange="renderPayable()" style="min-width:220px;max-width:280px"><option value="">── 全部個案 ──</option></select>
@@ -1816,6 +1825,7 @@ body.auth-pending .auth-screen{display:flex}
         <button class="btn btn-primary btn-sm rv-tab active" data-tab="all"      onclick="rvTab(this,'all')">全部</button>
         <button class="btn btn-ghost  btn-sm rv-tab"        data-tab="pending"   onclick="rvTab(this,'pending')">待收款</button>
         <button class="btn btn-ghost  btn-sm rv-tab"        data-tab="collected" onclick="rvTab(this,'collected')">已入帳</button>
+        <button class="btn btn-ghost  btn-sm rv-tab remind-pill" data-tab="audit" onclick="rvTab(this,'audit')" style="display:none">查帳提醒 (<span id="rv-tab-audit-count">0</span>)</button>
       </div>
       <input class="search-input" id="rv-search" placeholder="搜尋買受人、項目、金額、個案編號…" oninput="renderReceivable()" style="height:32px">
       <select class="filter-select" id="rv-filter-case" onchange="renderReceivable()" style="min-width:220px;max-width:280px"><option value="">── 全部個案 ──</option></select>
@@ -3750,6 +3760,25 @@ body.auth-pending .auth-screen{display:flex}
 </div>
 
 <!-- ════════ MODAL: ISSUE INVOICE ════════ -->
+<div class="modal-overlay" id="modal-remind" onclick="if(event.target===this)closeModal('modal-remind')">
+  <div class="modal" style="max-width:540px">
+    <div class="modal-hd"><div class="modal-title" id="remind-title" style="color:var(--error)">查帳提醒</div><button class="modal-close" onclick="closeModal('modal-remind')">✕</button></div>
+    <div class="modal-body">
+      <div id="remind-body" style="font-size:13px;line-height:1.8;color:var(--text2)"></div>
+      <div style="margin-top:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <label for="remind-next" style="color:var(--text);font-size:13px">下次提醒</label>
+        <input type="date" id="remind-next" class="filter-select" style="height:32px">
+        <span style="font-size:11px;color:var(--text3)">預設：一週後，可自己改</span>
+      </div>
+    </div>
+    <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+      <button class="btn btn-ghost" onclick="closeModal('modal-remind')">取消</button>
+      <button class="btn btn-ghost" id="remind-snooze-btn" style="border:1px solid var(--border)" onclick="remindSnooze()">還沒進來，到時再提醒</button>
+      <button class="btn btn-primary" id="remind-done-btn" onclick="remindDone()">已入帳…</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="modal-invoice" onclick="if(event.target===this)closeModal('modal-invoice')">
   <div class="modal" style="max-width:440px">
     <div class="modal-hd">
@@ -4499,11 +4528,11 @@ body.auth-pending .auth-screen{display:flex}
 <!-- TOAST -->
 <div class="toast" id="toast"></div>
 
-<script src="js/core/types.js?v=bc998a9f"></script>
-<script src="js/core/config.js?v=bc998a9f"></script>
-<script src="js/core/data.js?v=bc998a9f"></script>
-<script src="js/core/accounting.js?v=bc998a9f"></script>
-<script src="js/core/ui.js?v=bc998a9f"></script>
+<script src="js/core/types.js?v=8d4fbb76"></script>
+<script src="js/core/config.js?v=8d4fbb76"></script>
+<script src="js/core/data.js?v=8d4fbb76"></script>
+<script src="js/core/accounting.js?v=8d4fbb76"></script>
+<script src="js/core/ui.js?v=8d4fbb76"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   loadData(); // 從 localStorage 還原資料
@@ -4982,30 +5011,31 @@ function payreqVendorPickerMouseDown(input) {
 
 
 </script>
-<script src="js/modules/payables.js?v=bc998a9f"></script>
+<script src="js/modules/payables.js?v=8d4fbb76"></script>
 <script>
 
 </script>
-<script src="js/modules/receivables.js?v=bc998a9f"></script>
-<script src="js/modules/profit.js?v=bc998a9f"></script>
-<script src="js/modules/expenses.js?v=bc998a9f"></script>
-<script src="js/modules/cases.js?v=bc998a9f"></script>
-<script src="js/modules/clients.js?v=bc998a9f"></script>
-<script src="js/modules/vendors.js?v=bc998a9f"></script>
-<script src="js/modules/attendance.js?v=bc998a9f"></script>
-<script src="js/modules/payreq.js?v=bc998a9f"></script>
-<script src="js/modules/feedback.js?v=bc998a9f"></script>
-<script src="js/modules/systemnotes.js?v=bc998a9f"></script>
-<script src="js/modules/employees.js?v=bc998a9f"></script>
-<script src="js/modules/payroll.js?v=bc998a9f"></script>
-<script src="js/modules/overhead.js?v=bc998a9f"></script>
-<script src="js/modules/cash.js?v=bc998a9f"></script>
-<script src="js/modules/shareholderfunds.js?v=bc998a9f"></script>
-<script src="js/modules/coop.js?v=bc998a9f"></script>
-<script src="js/modules/tax.js?v=bc998a9f"></script>
-<script src="js/modules/profitshare.js?v=bc998a9f"></script>
-<script src="js/modules/invoicerequest.js?v=bc998a9f"></script>
-<script src="js/modules/receipts.js?v=bc998a9f"></script>
-<script src="js/modules/mobile.js?v=bc998a9f"></script>
+<script src="js/modules/reminders.js?v=8d4fbb76"></script>
+<script src="js/modules/receivables.js?v=8d4fbb76"></script>
+<script src="js/modules/profit.js?v=8d4fbb76"></script>
+<script src="js/modules/expenses.js?v=8d4fbb76"></script>
+<script src="js/modules/cases.js?v=8d4fbb76"></script>
+<script src="js/modules/clients.js?v=8d4fbb76"></script>
+<script src="js/modules/vendors.js?v=8d4fbb76"></script>
+<script src="js/modules/attendance.js?v=8d4fbb76"></script>
+<script src="js/modules/payreq.js?v=8d4fbb76"></script>
+<script src="js/modules/feedback.js?v=8d4fbb76"></script>
+<script src="js/modules/systemnotes.js?v=8d4fbb76"></script>
+<script src="js/modules/employees.js?v=8d4fbb76"></script>
+<script src="js/modules/payroll.js?v=8d4fbb76"></script>
+<script src="js/modules/overhead.js?v=8d4fbb76"></script>
+<script src="js/modules/cash.js?v=8d4fbb76"></script>
+<script src="js/modules/shareholderfunds.js?v=8d4fbb76"></script>
+<script src="js/modules/coop.js?v=8d4fbb76"></script>
+<script src="js/modules/tax.js?v=8d4fbb76"></script>
+<script src="js/modules/profitshare.js?v=8d4fbb76"></script>
+<script src="js/modules/invoicerequest.js?v=8d4fbb76"></script>
+<script src="js/modules/receipts.js?v=8d4fbb76"></script>
+<script src="js/modules/mobile.js?v=8d4fbb76"></script>
 </body>
 </html>

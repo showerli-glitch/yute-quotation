@@ -56,7 +56,8 @@ function renderPayable() {
   const sortMode = document.getElementById('py-sort')?.value || 'date-desc';
   const payableDate = p => p.doneDate || p.transferDate || p.wantDate || p.ticket || (p.settlementId ? (PROFIT_SETTLEMENTS.find(s => s.id === p.settlementId)?.date || '') : '');
   const baseRows = PAYABLES.filter(p => {
-    if (pyTab_current !== 'all' && p.status !== pyTab_current) return false;
+    if (pyTab_current === 'invtrack') { if (pyInvoiceTrackState(p)?.state !== 'due') return false; }
+    else if (pyTab_current !== 'all' && p.status !== pyTab_current) return false;
     if (!canViewPayableRow(p)) return false;
     if (filterCase && p.case !== filterCase) return false;
     if (filterYear && !payableDate(p).startsWith(filterYear)) return false;
@@ -143,7 +144,7 @@ function renderPayable() {
           ${Array.isArray(p.attachments) && p.attachments.length ? `<button class="btn btn-ghost btn-sm" style="font-size:10px;padding:1px 6px;margin-left:4px" onclick="receiptOpenAttachModal('PAYABLES',${p.id})" title="單據">單據（${p.attachments.length}）</button>` : ''}
         </td>
         <td class="person-col" style="padding:10px 14px;text-align:center;font-size:12px">${p.person}</td>
-        <td style="padding:10px 14px;text-align:center">${pyIsReserved(p) ? `<span class="tag tag-active" title="已跟銀行預約匯款／自動扣款，${p.doneDate} 才從銀行扣款；資金試算會扣到銀行餘額登錄日過了這天為止">已預約 ${p.doneDate.slice(5)}</span>` : `<span class="tag ${statusClass[p.status]||'tag-pending'}">${statusLabel[p.status]||'未設定'}</span>`}</td>
+        <td style="padding:10px 14px;text-align:center">${pyStatusCellHtml(p, pyIsReserved(p) ? `<span class="tag tag-active" title="已跟銀行預約匯款／自動扣款，${p.doneDate} 才從銀行扣款；資金試算會扣到銀行餘額登錄日過了這天為止">已預約 ${p.doneDate.slice(5)}</span>` : `<span class="tag ${statusClass[p.status]||'tag-pending'}">${statusLabel[p.status]||'未設定'}</span>`, manage)}</td>
         <td class="col-bank" style="padding:10px 14px;text-align:center;font-size:12px">${pyBankShort(p.bank)}</td>
         <td class="col-bank" style="padding:6px 10px;max-width:100px">
           <input type="text" value="${p.note||''}" placeholder="${manage?'點此輸入備註…':''}" ${manage?'':'readonly'} title="${p.note||''}"
@@ -162,6 +163,7 @@ function renderPayable() {
       </tr>`).join('') + (foldAtEnd ? foldRow : '');
   }
   updatePayableStats(statsRows, yearRows);
+  updateRemindNavBadges();
 }
 
 function updatePayableStats(scopeRows = null, yearScopeRows = null) {

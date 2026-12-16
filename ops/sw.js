@@ -21,7 +21,7 @@ const SHELL = [
   'icons/icon-512.png',
   'icons/apple-touch-icon.png',
   'js/core/types.js', 'js/core/config.js', 'js/core/data.js', 'js/core/accounting.js', 'js/core/ui.js',
-  'js/modules/payables.js', 'js/modules/receivables.js', 'js/modules/profit.js', 'js/modules/expenses.js',
+  'js/modules/payables.js', 'js/modules/reminders.js', 'js/modules/receivables.js', 'js/modules/profit.js', 'js/modules/expenses.js',
   'js/modules/cases.js', 'js/modules/clients.js', 'js/modules/vendors.js', 'js/modules/attendance.js',
   'js/modules/payreq.js', 'js/modules/feedback.js', 'js/modules/systemnotes.js', 'js/modules/employees.js',
   'js/modules/payroll.js', 'js/modules/overhead.js', 'js/modules/cash.js', 'js/modules/shareholderfunds.js', 'js/modules/coop.js', 'js/modules/tax.js', 'js/modules/profitshare.js',
