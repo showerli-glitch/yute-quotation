@@ -22,14 +22,15 @@ const seed = page => page.evaluate(() => {
     { ...rvBase, id: maxRv + 5, item: 'QA未開票', invoiceDate: '', invoiceNo: '' },
   ];
   RECEIVABLES.push(...rv);
-  const pyBase = { case: CASES[0].code, caseName: 'QA提醒個案', summary: 'QA工程款', amount: 21000, receipt: '有', person: '李鎮宇', status: 'paid', bank: '', wantDate: '2026-12-10', transferDate: '', doneDate: '2026-12-10', ticket: '' };
+  const pyBase = { case: CASES[0].code, caseName: 'QA提醒個案', summary: 'QA工程款', amount: 21000, invoice: '有', person: '李鎮宇', status: 'paid', bank: '', wantDate: '2026-12-10', transferDate: '', doneDate: '2026-12-10', ticket: '' };
   const maxPy = Math.max(0, ...PAYABLES.map(p => Number(p.id) || 0));
   const py = [
-    { ...pyBase, id: maxPy + 1, vendor: 'QA待補滿月', invoice: '待補', createdAt: '2026-12-02T02:00:00.000Z' },
-    { ...pyBase, id: maxPy + 2, vendor: 'QA待補11月', invoice: '待補', createdAt: '2026-11-10T02:00:00.000Z' },
-    { ...pyBase, id: maxPy + 3, vendor: 'QA待補舊資料', invoice: '待補', wantDate: '2026-08-10', doneDate: '2026-08-10' },
-    { ...pyBase, id: maxPy + 4, vendor: 'QA有發票', invoice: '有', createdAt: '2026-12-02T02:00:00.000Z' },
-    { ...pyBase, id: maxPy + 5, vendor: 'QA待補未滿月', invoice: '待補', createdAt: '2026-12-20T02:00:00.000Z' },
+    { ...pyBase, id: maxPy + 1, vendor: 'QA待補滿月', receipt: '待補', createdAt: '2026-12-02T02:00:00.000Z' },
+    { ...pyBase, id: maxPy + 2, vendor: 'QA待補11月', receipt: '待補', createdAt: '2026-11-10T02:00:00.000Z' },
+    { ...pyBase, id: maxPy + 3, vendor: 'QA待補舊資料', receipt: '待補', wantDate: '2026-08-10', doneDate: '2026-08-10' },
+    { ...pyBase, id: maxPy + 4, vendor: 'QA只有請款單待補', invoice: '待補', receipt: '有', createdAt: '2026-12-02T02:00:00.000Z' },
+    { ...pyBase, id: maxPy + 5, vendor: 'QA待補未滿月', receipt: '待補', createdAt: '2026-12-20T02:00:00.000Z' },
+    { ...pyBase, id: maxPy + 6, vendor: 'QA11月建12月改待補', receipt: '待補', createdAt: '2026-11-03T02:00:00.000Z', receiptPendingSince: '2026-12-01' },
   ];
   PAYABLES.push(...py);
   return { rv: rv.map(r => r.id), py: py.map(p => p.id) };
@@ -45,7 +46,7 @@ const states = await page.evaluate(ids => ({
 }), ids);
 check('應收：開票滿一個月沒入帳才提醒（12/5 開 → 紅字 31 天；12/10 未滿；已入帳、未開票不提醒）', states.rv[0]?.state === 'due' && states.rv[0].days === 31 && states.rv[1] === null && states.rv[2] === null && states.rv[4] === null, states.rv);
 check('應收：已查帳、設了 1/9 再提醒的，今天（1/5）不紅字', states.rv[3]?.state === 'snoozed' && states.rv[3].next === '2027-01-09', states.rv[3]);
-check('應付：12/2 標待補的滿一個月 → 追蹤；11 月以前（不追溯）、發票有、12/20 未滿月都不追蹤', states.py[0]?.state === 'due' && states.py[1] === null && states.py[2] === null && states.py[3] === null && states.py[4] === null, states.py);
+check('應付（看「有無發票」欄）：12/2 標待補的滿一個月 → 追蹤；11 月以前（不追溯）、只有請款單待補、12/20 未滿月都不追蹤；11 月建立、12/1 才改發票待補的照 12/1 起算', states.py[0]?.state === 'due' && states.py[1] === null && states.py[2] === null && states.py[3] === null && states.py[4] === null && states.py[5]?.state === 'due' && states.py[5].base === '2026-12-01', states.py);
 
 // 應收頁面：狀態欄、篩選、選單數字（查帳提醒＋申請開發票待開）
 const rvPage = await page.evaluate(ids => {
@@ -102,9 +103,9 @@ const pyPage = await page.evaluate(ids => {
   const rows = [...document.querySelectorAll('#py-tbody tr')].filter(tr => tr.querySelector('td.person-col'));
   const statusOf = tr => tr.querySelector('td.person-col').nextElementSibling.innerText.replace(/\s+/g, ' ').trim();
   const badge = document.getElementById('badge-payable');
-  return { vendors: rows.map(tr => tr.innerText.includes('QA待補滿月') ? 'QA待補滿月' : 'other'), status: rows.map(statusOf), badge: badge.textContent, badgeShown: badge.style.display !== 'none', expect: pyInvoiceTrackDueRows().length, tabCount: document.getElementById('py-tab-invtrack-count').textContent };
+  return { vendors: rows.map(tr => tr.innerText.includes('QA待補滿月') ? 'QA待補滿月' : tr.innerText.includes('QA11月建12月改待補') ? 'QA11月建12月改待補' : 'other'), status: rows.map(statusOf), badge: badge.textContent, badgeShown: badge.style.display !== 'none', expect: pyInvoiceTrackDueRows().length, tabCount: document.getElementById('py-tab-invtrack-count').textContent };
 }, ids);
-check('應付「追蹤待補發票」篩選只列滿一個月的待補，狀態欄紅字＋天數（12/2 → 34 天）', pyPage.vendors.includes('QA待補滿月') && pyPage.status.length === pyPage.expect && pyPage.status.every(s => s.startsWith('追蹤待補發票')) && pyPage.status[pyPage.vendors.indexOf('QA待補滿月')] === '追蹤待補發票 已付款・待補 34 天', pyPage);
+check('應付「追蹤待補發票」篩選只列滿一個月的待補，狀態欄紅字＋天數（12/2 → 34 天）', pyPage.vendors.includes('QA待補滿月') && pyPage.vendors.includes('QA11月建12月改待補') && pyPage.status.length === pyPage.expect && pyPage.status.every(s => s.startsWith('追蹤待補發票')) && pyPage.status[pyPage.vendors.indexOf('QA待補滿月')] === '追蹤待補發票 已付款・待補 34 天', pyPage);
 check('選單「應付帳款」數字＝追蹤待補發票筆數，篩選按鈕數字一樣', pyPage.badgeShown && pyPage.badge === String(pyPage.expect) && pyPage.tabCount === String(pyPage.expect), pyPage);
 
 const pySnooze = await page.evaluate(ids => {
@@ -120,12 +121,40 @@ const pySnooze = await page.evaluate(ids => {
   const cell = row ? row.querySelector('td.person-col').nextElementSibling.innerText.replace(/\s+/g, ' ').trim() : '';
   pyInvoiceTrackOpen(id); remindDone();
   const editOpen = document.querySelector('.modal-overlay.open')?.id || '';
-  return { title, btns, saved: p.invoiceRemindAt, snoozed, cell, editOpen };
+  return { title, btns, saved: p.receiptRemindAt, snoozed, cell, editOpen };
 }, ids);
 check('應付視窗：標題「追蹤待補發票」，按鈕「還沒拿到，到時再提醒」「補上發票…」；延後後狀態欄註明 1/12 再提醒', pySnooze.title === '追蹤待補發票' && pySnooze.btns[0] === '還沒拿到，到時再提醒' && pySnooze.btns[1] === '補上發票…' && pySnooze.saved === '2027-01-12' && pySnooze.snoozed?.state === 'snoozed' && pySnooze.cell === '已付款 待補發票・1/12 再提醒', pySnooze);
 check('「補上發票…」打開應付帳款編輯視窗', /payable|ap/i.test(pySnooze.editOpen) && pySnooze.editOpen !== 'modal-remind', pySnooze.editOpen);
-const fixed = await page.evaluate(ids => { const p = PAYABLES.find(x => x.id === ids.py[0]); p.invoice = '有'; p.invoiceRemindAt = ''; return pyInvoiceTrackState(p); }, ids);
-check('發票改成「有」之後就不再追蹤', fixed === null, fixed);
+const stamp = await page.evaluate(ids => {
+  const wrappedAll = !!window.submitAddPayable.__remindReceiptWrapped && !!window.submitPayReq.__remindReceiptWrapped;
+  const p = PAYABLES.find(x => x.id === ids.py[3]);
+  const fake = remindWrapReceiptTracking(() => { p.receipt = '待補'; });
+  fake();
+  const since = p.receiptPendingSince;
+  const kept = (() => { remindWrapReceiptTracking(() => { p.note = 'QA'; })(); return p.receiptPendingSince; })();
+  const q = PAYABLES.find(x => x.id === ids.py[0]);
+  const hadRemind = q.receiptRemindAt;
+  remindWrapReceiptTracking(() => { q.receipt = '有'; })();
+  return { wrappedAll, since, kept, stateAfterStamp: pyInvoiceTrackState(p), hadRemind, cleared: !q.receiptPendingSince && !q.receiptRemindAt, fixedState: pyInvoiceTrackState(q) };
+}, ids);
+check('存請款／應付時發票改成「待補」記今天為起算日（今天標的一個月後才提醒），之後再存保留原日期', stamp.wrappedAll && stamp.since === '2027-01-05' && stamp.kept === '2027-01-05' && stamp.stateAfterStamp === null, stamp);
+check('發票改成「有」：清掉起算日和再提醒日期，不再追蹤', stamp.hadRemind === '2027-01-12' && stamp.cleared && stamp.fixedState === null, stamp);
+const fixed = stamp.fixedState;
+
+// 真的從請款申請表單送一筆「發票待補」：起算日記今天。
+page.on('dialog', d => d.accept());
+await page.evaluate(() => { closeModal('modal-add-payable'); navTo('payreq', document.getElementById('nav-payreq')); openPayreqModal(); });
+const vendor = await page.evaluate(() => `${VENDORS[0].code} - ${VENDORS[0].name}`);
+await page.selectOption('#pr-case', await page.evaluate(() => CASES[0].code));
+await page.fill('#pr-vendor', vendor);
+await page.fill('#pr-amount', '8,400');
+await page.fill('#pr-summary', 'QA發票待補請款');
+await page.fill('#pr-date', '2027-01-10');
+await page.locator('#rg-receipt .radio-opt', { hasText: '待補' }).click();
+await page.evaluate(() => submitPayReq());
+await page.waitForTimeout(300);
+const real = await page.evaluate(() => { const p = PAYABLES.find(x => x.summary === 'QA發票待補請款'); return p && { receipt: p.receipt, invoice: p.invoice, since: p.receiptPendingSince, state: pyInvoiceTrackState(p), stateFeb: pyInvoiceTrackState(p, '2027-02-05') }; });
+check('從請款表單送出「發票待補」：記下 1/5 起算，2/5 才開始提醒', real?.receipt === '待補' && real.since === '2027-01-05' && real.state === null && real.stateFeb?.state === 'due', real);
 await ctx.close();
 
 // 沒有管理權限的人：看不到數字、篩選按鈕，也打不開提醒視窗

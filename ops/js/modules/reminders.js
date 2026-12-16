@@ -4,8 +4,10 @@
 // 應收：發票開立滿一個月還沒填入帳日期 → 狀態欄紅字「查帳提醒」。查帳後錢還沒進來，可設下次提醒日期
 //   （預設一週後，可自己改），這段期間維持「待入帳」並註明再提醒的日期，到那天再變紅字。
 // 應付：發票「待補」滿一個月還沒補上 → 狀態欄紅字「追蹤待補發票」，一樣可設下次提醒日期。
-//   只追蹤 2026-12 起才標待補的（使用者：「從這個月開始不追溯前面的」）。起算日：請款建立日；
-//   舊資料沒有建立日，就用付款日／希望付款日，12 月以前的自然不追蹤。
+//   注意：應付的 `invoice` 欄是「有無請款單」，`receipt` 欄才是「有無發票」，這裡只看 `receipt`。
+//   只追蹤 2026-12 起才標待補的（使用者：「從這個月開始不追溯前面的」）。起算日：存請款／編輯應付時
+//   發票改成「待補」的那天（receiptPendingSince）；沒記到的（舊資料）用請款建立日，再沒有就用付款日／
+//   希望付款日，12 月以前的自然不追蹤。
 // 選單「應收帳款」的數字＝查帳提醒筆數＋申請開發票還沒開的筆數；「應付帳款」的數字＝追蹤待補發票筆數。
 const REMIND_AP_INVOICE_START = '2026-12-01';
 const REMIND_SNOOZE_DAYS = 7;
@@ -72,18 +74,18 @@ function rvStatusCellHtml(r, manage) {
 
 // ── 應付 ──
 function pyInvoiceTrackBase(p) {
-  if (p.invoicePendingSince) return String(p.invoicePendingSince).slice(0, 10);
+  if (p.receiptPendingSince) return String(p.receiptPendingSince).slice(0, 10);
   if (p.createdAt) return localDateKey(new Date(p.createdAt));
   return p.doneDate || p.transferDate || p.wantDate || '';
 }
 
 function pyInvoiceTrackState(p, today = remindToday()) {
-  if (!p || p.invoice !== '待補' || p.status === 'rejected') return null;
+  if (!p || p.receipt !== '待補' || p.status === 'rejected') return null;
   const base = pyInvoiceTrackBase(p);
   if (!base || base < REMIND_AP_INVOICE_START) return null;
   const due = remindAddMonth(base);
   if (!due || today < due) return null;
-  if (p.invoiceRemindAt && today < p.invoiceRemindAt) return { state: 'snoozed', next: p.invoiceRemindAt, base };
+  if (p.receiptRemindAt && today < p.receiptRemindAt) return { state: 'snoozed', next: p.receiptRemindAt, base };
   return { state: 'due', base, days: remindDaysBetween(base, today) };
 }
 
@@ -142,9 +144,9 @@ function remindOpenModal(kind, row) {
       + `・<b>錢已經進來</b> → 按「已入帳…」填入帳日期，提醒消失。<br>・<b>還沒進來</b> → 選下次提醒日期（預設一週後），到那天再跳出來。`
       + (row.auditCheckedAt ? `<div style="margin-top:6px;font-size:11px;color:var(--text3)">上次查帳：${remindEsc(row.auditCheckedAt)}${row.auditCheckedByName ? '（' + remindEsc(row.auditCheckedByName) + '）' : ''}</div>` : '')
     : `<b style="color:var(--text)">${remindEsc(row.vendor)}・${remindEsc(row.caseName || '')}・${remindEsc(row.summary || '')}　${money(row.amount)}</b><br>`
-      + `${remindEsc(pyInvoiceTrackBase(row))} 請款時標記「發票待補」，已超過一個月還沒補上。<br>`
-      + `・<b>發票拿到了</b> → 按「補上發票…」把發票改成「有」、附上發票，提醒消失。<br>・<b>還沒拿到</b> → 選下次提醒日期（預設一週後）。`
-      + (row.invoiceCheckedAt ? `<div style="margin-top:6px;font-size:11px;color:var(--text3)">上次追蹤：${remindEsc(row.invoiceCheckedAt)}${row.invoiceCheckedByName ? '（' + remindEsc(row.invoiceCheckedByName) + '）' : ''}</div>` : '');
+      + `${remindEsc(pyInvoiceTrackBase(row))} 標記「發票待補」，已超過一個月還沒補上。<br>`
+      + `・<b>發票拿到了</b> → 按「補上發票…」把「有無發票」改成「有」、附上發票，提醒消失。<br>・<b>還沒拿到</b> → 選下次提醒日期（預設一週後）。`
+      + (row.receiptCheckedAt ? `<div style="margin-top:6px;font-size:11px;color:var(--text3)">上次追蹤：${remindEsc(row.receiptCheckedAt)}${row.receiptCheckedByName ? '（' + remindEsc(row.receiptCheckedByName) + '）' : ''}</div>` : '');
   const input = document.getElementById('remind-next');
   input.value = remindAddDays(today, REMIND_SNOOZE_DAYS);
   input.min = remindAddDays(today, 1);
@@ -175,7 +177,7 @@ function remindSnooze() {
   const next = document.getElementById('remind-next').value;
   if (!next || next <= today) { showToast('下次提醒日期要在今天之後', 'error'); return; }
   if (rv) Object.assign(row, { auditRemindAt: next, auditCheckedAt: today, auditCheckedBy: currentUser.id, auditCheckedByName: currentUser.name });
-  else Object.assign(row, { invoiceRemindAt: next, invoiceCheckedAt: today, invoiceCheckedBy: currentUser.id, invoiceCheckedByName: currentUser.name });
+  else Object.assign(row, { receiptRemindAt: next, receiptCheckedAt: today, receiptCheckedBy: currentUser.id, receiptCheckedByName: currentUser.name });
   touchRowMeta(row);
   closeModal('modal-remind');
   remindTarget = null;
@@ -192,3 +194,45 @@ function remindDone() {
   if (kind === 'receivable') openInvoice(id);
   else openEditPayableModal(id);
 }
+
+// ── 記下「發票改成待補」的日期 ──
+// 存請款申請、新增／編輯應付之後，比對每筆應付的「有無發票」：新改成待補的記今天為起算日（重新起算、清掉
+// 舊的再提醒日期）；改成有／無的清掉起算日和再提醒日期。原本就是待補的保留原來的日期。
+function remindWrapReceiptTracking(fn) {
+  if (typeof fn !== 'function' || fn.__remindReceiptWrapped) return fn;
+  const wrapped = function () {
+    const before = new Map(PAYABLES.map(p => [p.id, { receipt: p.receipt, since: p.receiptPendingSince, remindAt: p.receiptRemindAt }]));
+    const finish = () => {
+      const today = remindToday();
+      let changed = false;
+      PAYABLES.forEach(p => {
+        const was = before.get(p.id);
+        if (p.receipt === '待補') {
+          if (!was || was.receipt !== '待補') {
+            if (!p.receiptPendingSince || (was && was.receipt !== '待補')) { p.receiptPendingSince = today; delete p.receiptRemindAt; changed = true; }
+          } else if (!p.receiptPendingSince && was.since) {
+            // 編輯時整筆換成新物件：保留原來的起算日和再提醒日期。
+            p.receiptPendingSince = was.since;
+            if (was.remindAt && !p.receiptRemindAt) p.receiptRemindAt = was.remindAt;
+            changed = true;
+          }
+        } else if (p.receiptPendingSince || p.receiptRemindAt) {
+          delete p.receiptPendingSince; delete p.receiptRemindAt; changed = true;
+        }
+      });
+      if (changed) { saveData(); if (typeof updateRemindNavBadges === 'function') updateRemindNavBadges(); }
+    };
+    const result = fn.apply(this, arguments);
+    if (result && typeof result.then === 'function') return result.then(r => { finish(); return r; });
+    finish();
+    return result;
+  };
+  wrapped.__remindReceiptWrapped = true;
+  return wrapped;
+}
+
+// 這支檔案比應付、請款模組早載入，等所有 script 跑完再包（合作案、股東往來也各自包過 submitAddPayable，這裡包最外層）。
+document.addEventListener('DOMContentLoaded', () => {
+  window.submitAddPayable = remindWrapReceiptTracking(window.submitAddPayable);
+  window.submitPayReq = remindWrapReceiptTracking(window.submitPayReq);
+});
