@@ -120,6 +120,16 @@ await page.click('#ow-submit-btn');
 const ow = await page.evaluate(id => { const r = PAYABLES.find(x => x.id === id); return r && { amount: r.amount, paymentType: r.paymentType, type: r.ownerWithdrawalType, status: r.status, transfer: r.transferDate, profitPerson: r.profitPerson, vendor: r.vendor, summary: r.summary }; }, pyBefore);
 check('新增提領：寫入應付（分潤預領、已付款、日期）', ow && ow.amount === 30000 && ow.paymentType === 'profit_advance' && ow.type === 'fixed_profit_advance' && ow.status === 'paid' && ow.transfer === '2026-11-05' && ow.profitPerson === 'shower' && ow.summary === '固定分潤預領', ow);
 check('提領出現在本月提領清單、寫審計', (await page.evaluate(() => prVisibleOwnerWithdrawalRows('2026-11').some(r => r.amount === 30000))) && (await page.evaluate(() => AUDIT_LOGS[0].targetType)) === 'ownerWithdrawal');
+// 股東區塊只在李鎮宇、鄭詩褣的薪資頁出現
+const shareVis = async () => ({ emp: await page.evaluate(() => prCurrentEmp), panel: await visible(page, '#owner-withdrawal-panel'), range: await visible(page, '#pr-range-section'), panelText: (await page.evaluate(() => document.getElementById('owner-withdrawal-panel').innerText)).trim() });
+const pickEmp = name => page.locator('.pr-emp-tab', { hasText: name }).first().click();
+const visBy = {};
+for (const name of ['彭俞豪', '連星羽', '盧彥辰', '李鎮宇', '鄭詩褣']) {
+  if (await page.locator('.pr-emp-tab', { hasText: name }).count()) { await pickEmp(name); visBy[name] = await shareVis(); }
+}
+check('其他人的薪資頁不顯示「股東／分潤提領」和「連續月份檢視」（就算沒有數字）', ['彭俞豪', '連星羽'].every(n => visBy[n] && !visBy[n].panel && !visBy[n].range && visBy[n].panelText === '') && (!visBy['盧彥辰'] || (!visBy['盧彥辰'].panel && !visBy['盧彥辰'].range)), visBy);
+check('李鎮宇、鄭詩褣的薪資頁照常顯示兩塊', visBy['李鎮宇']?.panel && visBy['李鎮宇']?.range && visBy['李鎮宇'].panelText.includes('股東／分潤提領') && visBy['鄭詩褣']?.panel && visBy['鄭詩褣']?.range, visBy);
+await pickEmp('李鎮宇');
 // range overview
 await page.evaluate(() => { if (!prRangeExpanded) togglePayrollRangeOverview(); });
 await page.selectOption('#pr-range-from', '2026-05').catch(() => page.fill('#pr-range-from', '2026-05'));
@@ -178,6 +188,7 @@ await selectMonth(page, '2026-11');
 const selfRec = await page.evaluate(() => PAYROLL.find(r => r.person === 'peng' && r.month === '2026-11'));
 s = await shown(page);
 check('只看自己：看到自己的薪資金額', (await page.evaluate(() => prCurrentEmp)) === 'peng' && s.net === money(netOf(selfRec).net) && s.transfer === money(netOf(selfRec).transfer), s);
+check('只看自己（彭俞豪登入）：看不到「股東／分潤提領」和「連續月份檢視」', !(await visible(page, '#owner-withdrawal-panel')) && !(await visible(page, '#pr-range-section')));
 check('只看自己：看不到別人的提領', (await page.evaluate(() => prVisibleOwnerWithdrawalRows().length)) === 0 && (await page.evaluate(() => ownerWithdrawalRows().length)) > 0);
 await clearToasts(page);
 const t = [];

@@ -362,6 +362,11 @@ function prRecordNet(rec) {
 function renderPayrollRangeOverview() {
   const box = document.getElementById('pr-range-overview');
   if (!box) return;
+  // 連續月份檢視含股東／分潤提領合計：只在李鎮宇、鄭詩褣（股東）的薪資頁顯示，其他人的頁面整塊不出現。
+  const rangeSection = document.getElementById('pr-range-section');
+  const showShareholder = ['shower', 'nc'].includes(prCurrentEmp);
+  if (rangeSection) rangeSection.style.display = showShareholder ? '' : 'none';
+  if (!showShareholder) { box.innerHTML = ''; return; }
   prRenderRangeMonthOptions();
   const from = document.getElementById('pr-range-from')?.value || '';
   const to = document.getElementById('pr-range-to')?.value || '';
@@ -436,6 +441,10 @@ function renderPayrollRangeOverview() {
 function renderOwnerWithdrawalPanel() {
   const box = document.getElementById('owner-withdrawal-panel');
   if (!box) return;
+  // 股東／分潤提領只在李鎮宇、鄭詩褣（股東）的薪資頁顯示；其他人的頁面就算沒有數字也不出現。
+  const showShareholder = ['shower', 'nc'].includes(prCurrentEmp);
+  box.style.display = showShareholder ? '' : 'none';
+  if (!showShareholder) { box.innerHTML = ''; return; }
   const month = document.getElementById('pr-filter-month')?.value || '';
   const rows = prVisibleOwnerWithdrawalRows(month);
   const paid = rows.filter(r => r.status === 'paid');

@@ -201,8 +201,8 @@ const POST_SPLIT_CHANGES = {
     appendedAfter: '\n// ── Post-split additions (not part of the verbatim move) ──',
   },
   'ops/js/modules/payroll.js': {
-    reason: 'deleted payroll month no longer re-added; last month cannot be deleted; re-adding a deleted month clears its tombstone; month deletion audited (claude/fix-known-issues)',
-    changed: ['prDeleteMonth', 'prRenderMonthOptions', 'submitPayrollMonth'],
+    reason: '股東／分潤提領 panel and 連續月份檢視 only on the shower/nc payroll pages (claude/payroll-hide-shareholder); deleted payroll month no longer re-added; last month cannot be deleted; re-adding a deleted month clears its tombstone; month deletion audited (claude/fix-known-issues)',
+    changed: ['prDeleteMonth', 'prRenderMonthOptions', 'submitPayrollMonth', 'renderPayrollRangeOverview', 'renderOwnerWithdrawalPanel'],
   },
   'ops/js/core/config.js': {
     reason: 'login session lasts 8 hours instead of 4 (user decision 2026-10-07)',
