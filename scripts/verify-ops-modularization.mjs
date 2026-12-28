@@ -219,7 +219,7 @@ const POST_SPLIT_CHANGES = {
     changed: ['expenseRowActions', 'submitBatchExpense', 'deleteExpense', 'renderExpense'],
   },
   'ops/js/modules/payreq.js': {
-    reason: 'own rejected pay request editable by name; edit modal re-enables save (claude/payreq-applicant-fix); duplicate-entry warnings and delete audit (claude/case-settings); desktop 單據 drop box, 單據（N） buttons, edit keeps invoiceLink／receiptLink (claude/desktop-receipt-drop)',
+    reason: '已核准／已付款 table folds next-month-onward rows like 應付帳款 (claude/payreq-future-fold); own rejected pay request editable by name; edit modal re-enables save (claude/payreq-applicant-fix); duplicate-entry warnings and delete audit (claude/case-settings); desktop 單據 drop box, 單據（N） buttons, edit keeps invoiceLink／receiptLink (claude/desktop-receipt-drop)',
     changed: ['openPayreqModal', 'openEditPayreqModal', 'renderPayreq', 'submitPayReq'],
   },
   'ops/js/core/ui.js': {

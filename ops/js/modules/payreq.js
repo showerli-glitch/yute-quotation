@@ -267,7 +267,28 @@ function renderPayreq() {
   const canSeeRow = p => userCanViewCaseScopedRow(p.case, 'payreq', p.person);
   const pending  = sorted(PAYABLES.filter(p => p.status === 'pending' && canSeeRow(p) && match(p)));
   const rejected = sorted(PAYABLES.filter(p => p.status === 'rejected' && canSeeRow(p) && match(p)));
-  const approved = sorted(PAYABLES.filter(p => (p.status === 'approved' || p.status === 'paid') && canSeeRow(p) && match(p)));
+  const approvedAll = sorted(PAYABLES.filter(p => (p.status === 'approved' || p.status === 'paid') && canSeeRow(p) && match(p)));
+  // 已核准／已付款：跟應付帳款一樣，下個月（含）以後的帳（股東往來的期票、分期）預設收成一行合計，點了才展開。
+  // 待審核的不收，避免漏審。
+  if (window.payreqFutureCollapsed === undefined) window.payreqFutureCollapsed = true;
+  const futureFrom = pyFutureStart();
+  const isFuture = p => payreqDate(p) >= futureFrom;
+  const futureRows = approvedAll.filter(isFuture);
+  const approved = window.payreqFutureCollapsed ? approvedAll.filter(p => !isFuture(p)) : approvedAll;
+  let approvedFold = '';
+  if (futureRows.length) {
+    const dates = futureRows.map(payreqDate).sort();
+    const total = futureRows.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+    const amount = canSeeFinancialTotals() ? `，共 $${total.toLocaleString('zh-TW')}` : '';
+    const range = dates[0] === dates[dates.length - 1] ? dates[0] : `${dates[0]} ～ ${dates[dates.length - 1]}`;
+    const label = window.payreqFutureCollapsed
+      ? `▸ ${futureFrom.slice(0, 7)} 以後的帳 ${futureRows.length} 筆${amount}（${range}）已收折，點這裡展開`
+      : `▾ ${futureFrom.slice(0, 7)} 以後的帳 ${futureRows.length} 筆${amount}（${range}），點這裡收折`;
+    approvedFold = `<tr id="payreq-future-fold" style="background:var(--surface2);cursor:pointer" onclick="window.payreqFutureCollapsed=!window.payreqFutureCollapsed;renderPayreq()">
+          <td colspan="9" style="padding:10px 14px;font-size:12px;color:var(--accent);font-weight:500">${label}</td>
+        </tr>`;
+  }
+  const approvedFoldAtEnd = sortMode === 'date-asc';
 
   const pb = document.getElementById('payreq-pending-badge');
   if (pb) pb.textContent = `${pending.length} 筆`;
@@ -275,7 +296,7 @@ function renderPayreq() {
   const rb = document.getElementById('payreq-rejected-badge');
   if (rb) rb.textContent = `${rejected.length} 筆`;
   const ab = document.getElementById('payreq-approved-badge');
-  if (ab) ab.textContent = `${approved.length} 筆`;
+  if (ab) ab.textContent = `${approvedAll.length} 筆`;
 
   const pt = document.getElementById('payreq-pending-tbody');
   if (pt) {
@@ -327,8 +348,8 @@ function renderPayreq() {
 
   const at = document.getElementById('payreq-approved-tbody');
   if (at) {
-    at.innerHTML = approved.length === 0
-      ? `<tr><td colspan="8" style="padding:20px;text-align:center;color:var(--text3)">尚無已核准記錄</td></tr>`
+    at.innerHTML = (approvedFoldAtEnd ? '' : approvedFold) + (approved.length === 0
+      ? (approvedFold && window.payreqFutureCollapsed ? '' : `<tr><td colspan="9" style="padding:20px;text-align:center;color:var(--text3)">尚無已核准記錄</td></tr>`)
       : approved.map((p, i) => `<tr>
           <td><span class="case-code">${String(i+1).padStart(3,'0')}</span></td>
           <td>${p.caseName ? `<div style="font-size:12px;font-weight:500">${p.caseName}</div>` : ''}<div class="case-code" style="font-size:11px">${p.case?caseCodeBreak(p.case):'—'}</div></td>
@@ -343,6 +364,6 @@ function renderPayreq() {
               ${manage ? `<select class="filter-select compact-action-select" aria-label="請款單操作" onchange="payreqDocumentAction(this,${p.id})"><option value="">選項⋯</option><option value="clone">複製單據</option><option value="edit">編輯單據</option><option value="delete">刪除單據</option></select>` : (canApplySelf('payreq') ? `<button class="btn btn-ghost btn-sm" onclick="clonePayreq(${p.id})">複製</button>` : '<span style="font-size:11px;color:var(--text3)">唯讀</span>')}
             </div>
           </td>
-        </tr>`).join('');
+        </tr>`).join('')) + (approvedFoldAtEnd ? approvedFold : '');
   }
 }
