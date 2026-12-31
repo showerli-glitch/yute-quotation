@@ -256,7 +256,7 @@ function receiptRenderAttachModal() {
   const can = receiptCanAttach(receiptModalTarget.collection, row);
   if (!atts.length) { const e = document.createElement('div'); e.className = 'rc-empty'; e.textContent = '還沒有單據'; list.appendChild(e); }
   const { collection, id } = receiptModalTarget;
-  atts.forEach((a, i) => list.appendChild(receiptAttRow(a, null, '', can ? () => receiptRenameAttachment(collection, id, i) : null)));
+  atts.forEach((a, i) => list.appendChild(receiptAttRow(a, null, '', can ? () => receiptRenameAttachment(collection, id, i) : null, can ? () => receiptDeleteAttachment(collection, id, i) : null)));
   const inv = document.getElementById('rc-modal-invoice-wrap');
   if (inv) inv.hidden = !can;
   document.getElementById('rc-modal-actions').hidden = !can;
@@ -377,7 +377,7 @@ function receiptPayreqAttachBtn(p) {
   return n ? `<button class="btn btn-ghost btn-sm" style="font-size:10px" onclick="receiptOpenAttachModal('PAYABLES',${Number(p.id)})">單據（${n}）</button>` : '';
 }
 
-function receiptAttRow(a, onRemove, tag, onRename) {
+function receiptAttRow(a, onRemove, tag, onRename, onDelete) {
   const row = document.createElement('div');
   row.className = 'rc-att';
   const link = document.createElement('a');
@@ -390,6 +390,12 @@ function receiptAttRow(a, onRemove, tag, onRename) {
     rn.type = 'button'; rn.className = 'rc-att-rename'; rn.textContent = '改檔名'; rn.title = '改這個單據的檔名（雲端硬碟的檔名一起改）';
     rn.addEventListener('click', onRename);
     row.appendChild(rn);
+  }
+  if (onDelete) {
+    const del = document.createElement('button');
+    del.type = 'button'; del.className = 'rc-att-delete'; del.textContent = '刪除'; del.title = '刪除這個單據（雲端硬碟的檔案移到垃圾桶，30 天內可還原）';
+    del.addEventListener('click', onDelete);
+    row.appendChild(del);
   }
   if (onRemove) {
     const rm = document.createElement('button');
@@ -426,7 +432,7 @@ function receiptRenderLinksModal() {
     const atts = Array.isArray(pyLinkTarget.attachments) ? pyLinkTarget.attachments : [];
     if (!atts.length) { const e = document.createElement('div'); e.className = 'rc-empty'; e.textContent = '還沒有單據'; box.appendChild(e); }
     const can = receiptCanAttach('PAYABLES', pyLinkTarget);
-    atts.forEach((a, i) => box.appendChild(receiptAttRow(a, null, '', can ? () => receiptRenameAttachment('PAYABLES', pyLinkTarget.id, i) : null)));
+    atts.forEach((a, i) => box.appendChild(receiptAttRow(a, null, '', can ? () => receiptRenameAttachment('PAYABLES', pyLinkTarget.id, i) : null, can ? () => receiptDeleteAttachment('PAYABLES', pyLinkTarget.id, i) : null)));
   }
   const inv = document.getElementById('link-invoice');
   if (inv && !inv.value.trim() && pyLinkTarget.invoiceLink) inv.value = pyLinkTarget.invoiceLink;
@@ -529,4 +535,43 @@ function receiptRenameAttachment(collection, id, index) {
     }
   };
   if (receiptTokenValid()) rename(); else { receiptAfterConnect = rename; receiptConnect(); }
+}
+
+// 刪除單據：系統裡立刻移除；是雲端硬碟上傳的檔案，再把檔案移到雲端硬碟垃圾桶（30 天內可還原）。
+// 同一個檔案還掛在別筆紀錄上就不動雲端硬碟；沒有權限移就只刪系統裡的。
+function receiptDeleteAttachment(collection, id, index) {
+  const row = receiptRow(collection, id);
+  const att = row && Array.isArray(row.attachments) ? row.attachments[index] : null;
+  if (!att || !receiptCanAttach(collection, row)) return;
+  const name = String(att.name || '單據');
+  const msg = att.id
+    ? `刪除單據「${name}」？\n\n系統裡會移除；雲端硬碟的檔案會移到垃圾桶，30 天內可以從雲端硬碟還原。`
+    : `刪除單據連結「${name}」？\n\n系統裡會移除這個連結（連結指向的檔案不會動）。`;
+  if (!window.confirm(msg)) return;
+  const before = auditClone(row);
+  row.attachments = row.attachments.filter((_, i) => i !== index);
+  if ('invoiceLink' in row && row.invoiceLink && row.invoiceLink === att.url) row.invoiceLink = row.attachments[0]?.url || '';
+  touchRowMeta(row);
+  recordAuditLog('update', collection === 'EXPENSES' ? 'expense' : 'payable', row.id, before, row, { riskLevel: 'medium', targetLabel: `刪除單據：${name}`, fields: ['attachments'] });
+  saveData();
+  receiptRefreshViews();
+  const stillUsed = att.id && [...EXPENSES, ...PAYABLES].some(r => Array.isArray(r.attachments) && r.attachments.some(a => a && a.id === att.id));
+  if (!att.id || stillUsed) { showToast(stillUsed ? '單據已刪除 ✓（別筆紀錄還用到這個檔案，雲端硬碟的檔案留著）' : '單據已刪除 ✓', 'success'); return; }
+  const trash = async () => {
+    let ok = false, why = '';
+    try {
+      const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(att.id)}?supportsAllDrives=true&fields=id,trashed`, {
+        method: 'PATCH',
+        headers: { Authorization: 'Bearer ' + receiptToken, 'Content-Type': 'application/json; charset=UTF-8' },
+        body: JSON.stringify({ trashed: true }),
+      });
+      if (res.status === 401) receiptToken = '';
+      ok = res.ok;
+      why = res.ok ? '' : (res.status === 403 || res.status === 404 ? '沒有這個檔案的刪除權限' : `錯誤 ${res.status}`);
+    } catch (e) {
+      why = String(e && e.message || e);
+    }
+    showToast(ok ? '單據已刪除 ✓（雲端硬碟的檔案在垃圾桶，30 天內可還原）' : `系統裡的單據已刪除；雲端硬碟的檔案沒移到垃圾桶（${why}）`, ok ? 'success' : 'warning');
+  };
+  if (receiptTokenValid()) trash(); else { receiptAfterConnect = trash; receiptConnect(); }
 }

@@ -157,7 +157,8 @@ export async function createHarness({ label, rootDir, port }) {
         if (!file) return route.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
         let meta = {}; try { meta = JSON.parse(route.request().postData() || '{}'); } catch (e) {}
         if (meta.name) file.name = meta.name;
-        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: file.id, name: file.name }) });
+        if (meta.trashed) file.trashed = true;
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: file.id, name: file.name, trashed: !!file.trashed }) });
       }
       if (url.startsWith('https://www.googleapis.com/drive/v3/files?')) {
         mocked.add(url);

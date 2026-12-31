@@ -1,6 +1,6 @@
 // 單據檔名 (claude/receipt-file-names)：手機照片上傳後檔名是一串亂碼（UUID），看不出是誰的單據。
 // 現在預設「廠商_上傳日期」，單據視窗勾「這次上傳的是發票」就加「_發票」，同一筆重複加 _2、_3；
-// 單據視窗和應付「設定附件連結」每個單據旁有「改檔名」，雲端硬碟的檔名一起改。
+// 單據視窗和應付「設定附件連結」每個單據旁有「改檔名」，雲端硬碟的檔名一起改；也有「刪除」(claude/receipt-delete)。
 // Mock cloud and mock Drive only; never touches production.
 //
 // Run:  PLAYWRIGHT_CORE=/tmp/ops-smoke/node_modules/playwright-core/index.mjs \
@@ -18,7 +18,8 @@ H.setScenario('desktop-names(shower)');
 const ctx = await newContext('shower.li@yutesign.com', { fixedTime: new Date('2026-12-03T16:55:00+08:00') });
 const page = await openApp(ctx);
 let promptText = '';
-page.on('dialog', d => { if (d.type() === 'prompt') d.accept(promptText); else d.accept(); });
+let confirmYes = true;
+page.on('dialog', d => { if (d.type() === 'prompt') d.accept(promptText); else if (d.type() === 'confirm' && !confirmYes) d.dismiss(); else d.accept(); });
 
 const drop = (sel, files) => page.evaluate(({ sel, files }) => {
   const el = document.querySelector(sel);
@@ -138,6 +139,53 @@ const stale = await page.evaluate(async id => {
   return { name: PAYABLES.find(p => p.id === id).attachments[1].name, toast: window.__toasts.at(-1) };
 }, pid);
 check('改檔名等雲端硬碟回應時整筆被同事的更新換掉：改到新的那一筆（存得進去），不是舊物件', stale.name === '簡秋隆_換資料後.jpg' && stale.toast === '檔名已改 ✓', stale);
+
+// ── 刪除單據 (claude/receipt-delete) ──
+const del0 = await page.evaluate(id => { receiptOpenAttachModal('PAYABLES', id); const rows = [...document.querySelectorAll('#rc-modal-list .rc-att')]; openLinks(id); const links = document.querySelectorAll('#link-atts .rc-att-delete').length; closeModal('modal-links'); receiptOpenAttachModal('PAYABLES', id); return { n: rows.length, del: rows.filter(r => r.querySelector('.rc-att-delete')).length, links }; }, pid);
+check('單據視窗和應付「設定附件連結」每個單據旁都有「刪除」', del0.n >= 3 && del0.del === del0.n && del0.links === del0.n, del0);
+
+confirmYes = false;
+const before = await page.evaluate(id => PAYABLES.find(p => p.id === id).attachments.length, pid);
+await page.locator('#rc-modal-list .rc-att-delete').first().click();
+await page.waitForTimeout(300);
+const kept = await page.evaluate(id => PAYABLES.find(p => p.id === id).attachments.length, pid);
+check('按「刪除」再按取消：什麼都不動', kept === before && !H.state.driveFiles.some(f => f.trashed), { before, kept });
+
+confirmYes = true;
+await clearToasts(page);
+const target = await page.evaluate(id => { const p = PAYABLES.find(p => p.id === id); p.invoiceLink = p.attachments[0].url; return { id: p.attachments[0].id, name: p.attachments[0].name, next: p.attachments[1].url }; }, pid);
+await page.locator('#rc-modal-list .rc-att-delete').first().click();
+await page.waitForFunction(() => (window.__toasts || []).length > 0, null, { timeout: 10000 });
+const d1 = await page.evaluate(({ id, name }) => { const p = PAYABLES.find(p => p.id === id); return { n: p.attachments.length, gone: !p.attachments.some(a => a.name === name), invoiceLink: p.invoiceLink, shown: document.getElementById('rc-modal-list').innerText, toast: window.__toasts.at(-1), audit: AUDIT_LOGS.some(a => a.targetId === String(id) && String(a.targetLabel || '').includes('刪除單據')) }; }, { id: pid, name: target.name });
+const f1 = H.state.driveFiles.find(f => f.id === target.id);
+check('確認刪除：系統裡移除（畫面也不見），雲端硬碟檔案移到垃圾桶，有修改紀錄，請款單連結改指下一個單據',
+  d1.n === before - 1 && d1.gone && !d1.shown.includes(target.name) && f1?.trashed === true && d1.toast.includes('垃圾桶') && d1.audit && d1.invoiceLink === target.next, { d1, f1 });
+
+await clearToasts(page);
+const linkRes = await page.evaluate(async id => {
+  const p = PAYABLES.find(p => p.id === id);
+  p.attachments.push({ id: '', name: '連結', url: 'https://example.com/x', at: '', by: '' });
+  receiptRenderAttachModal();
+  const n0 = p.attachments.length;
+  receiptDeleteAttachment('PAYABLES', id, n0 - 1);
+  for (let t = 0; t < 50 && !(window.__toasts || []).length; t++) await new Promise(r => setTimeout(r, 100));
+  return { n0, n1: PAYABLES.find(p => p.id === id).attachments.length, toast: window.__toasts.at(-1) };
+}, pid);
+check('刪除貼上的連結：只移除系統裡的連結', linkRes.n1 === linkRes.n0 - 1 && linkRes.toast === '單據已刪除 ✓', linkRes);
+
+await clearToasts(page);
+const shared = await page.evaluate(async id => {
+  const p = PAYABLES.find(p => p.id === id);
+  const att = p.attachments[0];
+  const other = pyNextId++;
+  PAYABLES.push({ id: other, case: '', vendor: 'QA別筆', summary: 'QA', amount: 1, status: 'approved', person: '李鎮宇', invoice: '有', receipt: '有', attachments: [{ ...att }] });
+  receiptDeleteAttachment('PAYABLES', id, 0);
+  for (let t = 0; t < 50 && !(window.__toasts || []).length; t++) await new Promise(r => setTimeout(r, 100));
+  return { driveId: att.id, toast: window.__toasts.at(-1), otherKeeps: PAYABLES.find(x => x.id === other).attachments.length };
+}, pid);
+const f2 = H.state.driveFiles.find(f => f.id === shared.driveId);
+check('同一個檔案還掛在別筆紀錄：這筆移除，雲端硬碟檔案留著，別筆不受影響', !f2?.trashed && shared.otherKeeps === 1 && String(shared.toast).includes('雲端硬碟的檔案留著'), { shared, f2 });
+
 await page.evaluate(() => closeModal('modal-attachments'));
 await ctx.close();
 
