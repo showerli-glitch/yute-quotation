@@ -540,9 +540,13 @@ function receiptRenameAttachment(collection, id, index) {
 // 刪除單據：系統裡立刻移除；是雲端硬碟上傳的檔案，等這次刪除確定存進雲端（OPS 正式資料）後，
 // 再把檔案移到雲端硬碟垃圾桶（30 天內可還原）。雲端沒存成、或同一個檔案還掛在別筆紀錄上，就不動雲端硬碟。
 const RECEIPT_TRASH_WAIT_MS = 120 * 1000;
+// 任何一筆應付／費用／應收還用到這個雲端硬碟檔案（附件 id，或 invoiceLink、receiptLink、貼上的連結網址裡有這個檔案 id）就算使用中。
 function receiptAttachmentInUse(snapshot, driveId) {
-  return ['EXPENSES', 'PAYABLES'].some(key => (Array.isArray(snapshot?.[key]) ? snapshot[key] : [])
-    .some(r => Array.isArray(r?.attachments) && r.attachments.some(a => a && a.id === driveId)));
+  if (!driveId) return false;
+  const rows = key => { const v = snapshot?.[key]; return Array.isArray(v) ? v : (v && typeof v === 'object' ? Object.values(v) : []); };
+  return ['EXPENSES', 'PAYABLES', 'RECEIVABLES'].some(key => rows(key).some(r => {
+    try { return JSON.stringify(r || {}).includes(driveId); } catch (e) { return true; }
+  }));
 }
 function receiptDeleteAttachment(collection, id, index) {
   const row = receiptRow(collection, id);
@@ -566,7 +570,7 @@ function receiptDeleteAttachment(collection, id, index) {
   recordAuditLog('update', collection === 'EXPENSES' ? 'expense' : 'payable', row.id, before, row, { riskLevel: 'medium', targetLabel: `刪除單據：${name}`, fields: ['attachments'] });
   saveData();
   receiptRefreshViews();
-  const localUse = () => receiptAttachmentInUse({ EXPENSES, PAYABLES }, att.id);
+  const localUse = () => receiptAttachmentInUse({ EXPENSES, PAYABLES, RECEIVABLES }, att.id);
   if (!att.id || localUse()) { showToast(att.id ? '單據已刪除 ✓（別筆紀錄還用到這個檔案，雲端硬碟的檔案留著）' : '單據已刪除 ✓', 'success'); return; }
   // 雲端已經存好、而且雲端資料裡也沒有任何紀錄再用到這個檔案。
   const cloudDone = () => !OPS_AUTH_ENFORCED || (!opsCloudPendingSync && !!opsCloudBaseSnapshot && !receiptAttachmentInUse(opsCloudBaseSnapshot, att.id));

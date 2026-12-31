@@ -187,15 +187,35 @@ const f2 = H.state.driveFiles.find(f => f.id === shared.driveId);
 check('同一個檔案還掛在別筆紀錄：這筆移除，雲端硬碟檔案留著，別筆不受影響', !f2?.trashed && shared.otherKeeps === 1 && String(shared.toast).includes('雲端硬碟的檔案留著'), { shared, f2 });
 
 
+// 別筆應付用網址（invoiceLink）連到同一個檔案：雲端硬碟檔案留著。
+await clearToasts(page);
+const byUrl = await page.evaluate(async id => {
+  const p = PAYABLES.find(p => p.id === id);
+  const idx = p.attachments.findIndex(a => a.id);
+  const att = p.attachments[idx];
+  const other = pyNextId++;
+  PAYABLES.push({ id: other, case: '', vendor: 'QA網址', summary: 'QA', amount: 1, status: 'approved', person: '李鎮宇', invoice: '有', receipt: '有', invoiceLink: att.url, attachments: [] });
+  receiptDeleteAttachment('PAYABLES', id, idx);
+  for (let t = 0; t < 50 && !(window.__toasts || []).length; t++) await new Promise(r => setTimeout(r, 100));
+  return { driveId: att.id, toast: window.__toasts.at(-1) };
+}, pid);
+await page.waitForTimeout(1500);
+const fUrl = H.state.driveFiles.find(f => f.id === byUrl.driveId);
+check('別筆應付的發票連結（網址）連到同一個檔案：雲端硬碟檔案留著', !fUrl?.trashed && String(byUrl.toast).includes('雲端硬碟的檔案留著'), { byUrl, fUrl });
+// 補一個新的雲端硬碟檔給下一個測試用（直接放進 mock 雲端硬碟並掛到這筆）
+H.state.driveFiles.push({ id: 'drvOffline', name: '簡秋隆_離線測試.jpg', parents: [], size: 1, createdTime: '', mimeType: 'image/jpeg' });
+await page.evaluate(id => { const p = PAYABLES.find(p => p.id === id); p.attachments.push({ id: 'drvOffline', name: '簡秋隆_離線測試.jpg', url: 'https://drive.google.com/file/d/drvOffline/view', at: '', by: '' }); saveData(); }, pid);
+await page.waitForFunction(() => !opsCloudPendingSync, null, { timeout: 15000 });
+
 // 雲端沒存成：雲端硬碟的檔案先不動；同步恢復後才移到垃圾桶。
 await clearToasts(page);
-const offline = await page.evaluate(id => { const p = PAYABLES.find(p => p.id === id); return { driveId: p.attachments.find(a => a.id)?.id, idx: p.attachments.findIndex(a => a.id) }; }, pid);
+const offline = await page.evaluate(id => { const p = PAYABLES.find(p => p.id === id); return { driveId: 'drvOffline', idx: p.attachments.findIndex(a => a.id === 'drvOffline') }; }, pid);
 H.state.snapshotFail = true;
 await page.evaluate(({ id, idx }) => receiptDeleteAttachment('PAYABLES', id, idx), { id: pid, idx: offline.idx });
 await page.waitForTimeout(6000);
 const fOff = H.state.driveFiles.find(f => f.id === offline.driveId);
 const offRow = await page.evaluate(({ id, d }) => !PAYABLES.find(p => p.id === id).attachments.some(a => a.id === d), { id: pid, d: offline.driveId });
-check('刪除時雲端存不進去：系統裡已移除，但雲端硬碟的檔案先不動', offRow && !fOff?.trashed, { offRow, fOff });
+check('刪除時雲端存不進去：系統裡已移除，但雲端硬碟的檔案先不動', offline.idx >= 0 && !!fOff && offRow && !fOff.trashed, { offline, offRow, fOff });
 H.state.snapshotFail = false;
 await page.evaluate(() => opsCloudRetrySyncNow());
 await page.waitForFunction(() => (window.__toasts || []).some(t => t.includes('垃圾桶')), null, { timeout: 20000 }).catch(() => {});
