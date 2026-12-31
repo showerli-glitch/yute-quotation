@@ -256,7 +256,7 @@ function receiptRenderAttachModal() {
   const can = receiptCanAttach(receiptModalTarget.collection, row);
   if (!atts.length) { const e = document.createElement('div'); e.className = 'rc-empty'; e.textContent = '還沒有單據'; list.appendChild(e); }
   const { collection, id } = receiptModalTarget;
-  atts.forEach((a, i) => list.appendChild(receiptAttRow(a, null, '', can ? () => receiptRenameAttachment(collection, id, i) : null, can ? () => receiptDeleteAttachment(collection, id, i) : null)));
+  atts.forEach((a, i) => list.appendChild(receiptAttRow(a, null, '', can ? () => receiptRenameAttachment(collection, id, i) : null, can ? () => receiptDeleteAttachment(collection, id, a.id || a.url) : null)));
   const inv = document.getElementById('rc-modal-invoice-wrap');
   if (inv) inv.hidden = !can;
   document.getElementById('rc-modal-actions').hidden = !can;
@@ -432,7 +432,7 @@ function receiptRenderLinksModal() {
     const atts = Array.isArray(pyLinkTarget.attachments) ? pyLinkTarget.attachments : [];
     if (!atts.length) { const e = document.createElement('div'); e.className = 'rc-empty'; e.textContent = '還沒有單據'; box.appendChild(e); }
     const can = receiptCanAttach('PAYABLES', pyLinkTarget);
-    atts.forEach((a, i) => box.appendChild(receiptAttRow(a, null, '', can ? () => receiptRenameAttachment('PAYABLES', pyLinkTarget.id, i) : null, can ? () => receiptDeleteAttachment('PAYABLES', pyLinkTarget.id, i) : null)));
+    atts.forEach((a, i) => box.appendChild(receiptAttRow(a, null, '', can ? () => receiptRenameAttachment('PAYABLES', pyLinkTarget.id, i) : null, can ? () => receiptDeleteAttachment('PAYABLES', pyLinkTarget.id, a.id || a.url) : null)));
   }
   const inv = document.getElementById('link-invoice');
   if (inv && !inv.value.trim() && pyLinkTarget.invoiceLink) inv.value = pyLinkTarget.invoiceLink;
@@ -548,10 +548,17 @@ function receiptAttachmentInUse(snapshot, driveId) {
     try { return JSON.stringify(r || {}).includes(driveId); } catch (e) { return true; }
   }));
 }
-function receiptDeleteAttachment(collection, id, index) {
+// attKey：附件的雲端硬碟檔案 id（貼上的連結沒有 id，就用網址）。用它在最新資料裡找，不用畫面上的順序，
+// 免得同事剛改過這筆、順序變了時刪到別的單據。
+function receiptDeleteAttachment(collection, id, attKey) {
   const row = receiptRow(collection, id);
-  const att = row && Array.isArray(row.attachments) ? row.attachments[index] : null;
-  if (!att || !receiptCanAttach(collection, row)) return;
+  const atts = row && Array.isArray(row.attachments) ? row.attachments : [];
+  const index = attKey ? atts.findIndex(a => a && (a.id || a.url) === attKey) : -1;
+  const att = index >= 0 ? atts[index] : null;
+  // 「設定附件連結」視窗開著時收到雲端更新，pyLinkTarget 可能還指著舊物件：換成最新那筆。
+  if (row && collection === 'PAYABLES' && typeof pyLinkTarget !== 'undefined' && pyLinkTarget && Number(pyLinkTarget.id) === Number(id) && pyLinkTarget !== row) pyLinkTarget = row;
+  if (!att) { showToast('這個單據剛被別人改過或已經刪掉，請重新開啟再刪除', 'error'); receiptRefreshViews(); return; }
+  if (!receiptCanAttach(collection, row)) return;
   const name = String(att.name || '單據');
   const msg = att.id
     ? `刪除單據「${name}」？\n\n系統裡會移除；雲端硬碟的檔案會移到垃圾桶，30 天內可以從雲端硬碟還原。`

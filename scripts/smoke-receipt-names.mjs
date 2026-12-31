@@ -167,7 +167,7 @@ const linkRes = await page.evaluate(async id => {
   p.attachments.push({ id: '', name: '連結', url: 'https://example.com/x', at: '', by: '' });
   receiptRenderAttachModal();
   const n0 = p.attachments.length;
-  receiptDeleteAttachment('PAYABLES', id, n0 - 1);
+  receiptDeleteAttachment('PAYABLES', id, 'https://example.com/x');
   for (let t = 0; t < 50 && !(window.__toasts || []).length; t++) await new Promise(r => setTimeout(r, 100));
   return { n0, n1: PAYABLES.find(p => p.id === id).attachments.length, toast: window.__toasts.at(-1) };
 }, pid);
@@ -179,7 +179,7 @@ const shared = await page.evaluate(async id => {
   const att = p.attachments[0];
   const other = pyNextId++;
   PAYABLES.push({ id: other, case: '', vendor: 'QA別筆', summary: 'QA', amount: 1, status: 'approved', person: '李鎮宇', invoice: '有', receipt: '有', attachments: [{ ...att }] });
-  receiptDeleteAttachment('PAYABLES', id, 0);
+  receiptDeleteAttachment('PAYABLES', id, att.id || att.url);
   for (let t = 0; t < 50 && !(window.__toasts || []).length; t++) await new Promise(r => setTimeout(r, 100));
   return { driveId: att.id, toast: window.__toasts.at(-1), otherKeeps: PAYABLES.find(x => x.id === other).attachments.length };
 }, pid);
@@ -195,7 +195,7 @@ const byUrl = await page.evaluate(async id => {
   const att = p.attachments[idx];
   const other = pyNextId++;
   PAYABLES.push({ id: other, case: '', vendor: 'QA網址', summary: 'QA', amount: 1, status: 'approved', person: '李鎮宇', invoice: '有', receipt: '有', invoiceLink: att.url, attachments: [] });
-  receiptDeleteAttachment('PAYABLES', id, idx);
+  receiptDeleteAttachment('PAYABLES', id, att.id || att.url);
   for (let t = 0; t < 50 && !(window.__toasts || []).length; t++) await new Promise(r => setTimeout(r, 100));
   return { driveId: att.id, toast: window.__toasts.at(-1) };
 }, pid);
@@ -211,7 +211,7 @@ await page.waitForFunction(() => !opsCloudPendingSync, null, { timeout: 15000 })
 await clearToasts(page);
 const offline = await page.evaluate(id => { const p = PAYABLES.find(p => p.id === id); return { driveId: 'drvOffline', idx: p.attachments.findIndex(a => a.id === 'drvOffline') }; }, pid);
 H.state.snapshotFail = true;
-await page.evaluate(({ id, idx }) => receiptDeleteAttachment('PAYABLES', id, idx), { id: pid, idx: offline.idx });
+await page.evaluate(id => receiptDeleteAttachment('PAYABLES', id, 'drvOffline'), pid);
 await page.waitForTimeout(6000);
 const fOff = H.state.driveFiles.find(f => f.id === offline.driveId);
 const offRow = await page.evaluate(({ id, d }) => !PAYABLES.find(p => p.id === id).attachments.some(a => a.id === d), { id: pid, d: offline.driveId });
@@ -237,6 +237,29 @@ const linkModal = await page.evaluate(async id => {
   saveLinks();
   return { field, saved: PAYABLES.find(p => p.id === id).invoiceLink };
 }, pid);
+// 「設定附件連結」開著時同事的更新把整筆換掉、單據順序也變了：按畫面上的 A 只刪 A，不會刪到別的。
+const stale2 = await page.evaluate(async id => {
+  closeModal('modal-links');
+  const p = PAYABLES.find(p => p.id === id);
+  p.attachments.push({ id: '', name: '連結C', url: 'https://example.com/c', at: '', by: '' }, { id: '', name: '連結D', url: 'https://example.com/d', at: '', by: '' });
+  openLinks(id);
+  const rows = [...document.querySelectorAll('#link-atts .rc-att')];
+  const cBtn = rows.find(r => r.innerText.includes('連結C')).querySelector('.rc-att-delete');
+  // 同事的更新：整筆換成新物件，而且 C、D 順序對調
+  const i = PAYABLES.findIndex(x => x.id === id);
+  const fresh = JSON.parse(JSON.stringify(PAYABLES[i]));
+  const ci = fresh.attachments.findIndex(a => a.name === '連結C'), di = fresh.attachments.findIndex(a => a.name === '連結D');
+  [fresh.attachments[ci], fresh.attachments[di]] = [fresh.attachments[di], fresh.attachments[ci]];
+  PAYABLES[i] = fresh;
+  cBtn.click();
+  await new Promise(r => setTimeout(r, 300));
+  const names = PAYABLES.find(x => x.id === id).attachments.map(a => a.name);
+  const shown = document.getElementById('link-atts').innerText;
+  closeModal('modal-links');
+  return { names, cGone: !names.includes('連結C'), dKept: names.includes('連結D'), shownC: shown.includes('連結C'), targetFresh: pyLinkTarget === PAYABLES.find(x => x.id === id) };
+}, pid);
+check('「設定附件連結」開著時整筆被換掉、順序也變：按 C 只刪 C（D 還在），視窗跟著換成最新那筆', stale2.cGone && stale2.dKept && !stale2.shownC && stale2.targetFresh, stale2);
+
 check('「設定附件連結」刪掉發票連結指向的單據：欄位改成下一個單據，按儲存不會寫回舊網址', linkModal.field !== 'https://example.com/a' && linkModal.saved !== 'https://example.com/a', linkModal);
 
 await page.evaluate(() => closeModal('modal-attachments'));
