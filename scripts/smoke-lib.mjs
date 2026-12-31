@@ -80,7 +80,7 @@ export async function createHarness({ label, rootDir, port }) {
   });
   await new Promise(r => server.listen(port, '127.0.0.1', r));
 
-  const state = { cloud: null, scenario: '', driveFiles: [], rtdb: {}, rtdbFail: false };
+  const state = { cloud: null, scenario: '', driveFiles: [], rtdb: {}, rtdbFail: false, snapshotFail: false };
   const results = [];
   const consoleLog = [];
   const blocked = [];
@@ -109,6 +109,7 @@ export async function createHarness({ label, rootDir, port }) {
     await ctx.exposeFunction('__mockRtdbSet', (p, v) => {
       if (p.startsWith('quotation/')) { treeSet(p, v); return treeGet(p); }
       if (p !== 'ops/yutesign/snapshot') throw new Error('unexpected path ' + p);
+      if (state.snapshotFail) throw new Error('PERMISSION_DENIED (mock snapshot offline)');
       state.cloud = rtdbPrune(v);
       return state.cloud;
     });

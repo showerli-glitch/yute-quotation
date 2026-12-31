@@ -537,8 +537,13 @@ function receiptRenameAttachment(collection, id, index) {
   if (receiptTokenValid()) rename(); else { receiptAfterConnect = rename; receiptConnect(); }
 }
 
-// 刪除單據：系統裡立刻移除；是雲端硬碟上傳的檔案，再把檔案移到雲端硬碟垃圾桶（30 天內可還原）。
-// 同一個檔案還掛在別筆紀錄上就不動雲端硬碟；沒有權限移就只刪系統裡的。
+// 刪除單據：系統裡立刻移除；是雲端硬碟上傳的檔案，等這次刪除確定存進雲端（OPS 正式資料）後，
+// 再把檔案移到雲端硬碟垃圾桶（30 天內可還原）。雲端沒存成、或同一個檔案還掛在別筆紀錄上，就不動雲端硬碟。
+const RECEIPT_TRASH_WAIT_MS = 120 * 1000;
+function receiptAttachmentInUse(snapshot, driveId) {
+  return ['EXPENSES', 'PAYABLES'].some(key => (Array.isArray(snapshot?.[key]) ? snapshot[key] : [])
+    .some(r => Array.isArray(r?.attachments) && r.attachments.some(a => a && a.id === driveId)));
+}
 function receiptDeleteAttachment(collection, id, index) {
   const row = receiptRow(collection, id);
   const att = row && Array.isArray(row.attachments) ? row.attachments[index] : null;
@@ -550,14 +555,28 @@ function receiptDeleteAttachment(collection, id, index) {
   if (!window.confirm(msg)) return;
   const before = auditClone(row);
   row.attachments = row.attachments.filter((_, i) => i !== index);
-  if ('invoiceLink' in row && row.invoiceLink && row.invoiceLink === att.url) row.invoiceLink = row.attachments[0]?.url || '';
+  if (att.url && row.invoiceLink === att.url) row.invoiceLink = row.attachments[0]?.url || '';
+  if (att.url && row.receiptLink === att.url) row.receiptLink = '';
+  // 「設定附件連結」視窗開著時，欄位裡的舊網址也換掉，免得按「儲存」又寫回去。
+  if (collection === 'PAYABLES' && typeof pyLinkTarget !== 'undefined' && pyLinkTarget && Number(pyLinkTarget.id) === Number(id)) {
+    const inv = document.getElementById('link-invoice'); if (inv && att.url && inv.value.trim() === att.url) inv.value = row.invoiceLink || '';
+    const rec = document.getElementById('link-receipt'); if (rec && att.url && rec.value.trim() === att.url) rec.value = '';
+  }
   touchRowMeta(row);
   recordAuditLog('update', collection === 'EXPENSES' ? 'expense' : 'payable', row.id, before, row, { riskLevel: 'medium', targetLabel: `刪除單據：${name}`, fields: ['attachments'] });
   saveData();
   receiptRefreshViews();
-  const stillUsed = att.id && [...EXPENSES, ...PAYABLES].some(r => Array.isArray(r.attachments) && r.attachments.some(a => a && a.id === att.id));
-  if (!att.id || stillUsed) { showToast(stillUsed ? '單據已刪除 ✓（別筆紀錄還用到這個檔案，雲端硬碟的檔案留著）' : '單據已刪除 ✓', 'success'); return; }
+  const localUse = () => receiptAttachmentInUse({ EXPENSES, PAYABLES }, att.id);
+  if (!att.id || localUse()) { showToast(att.id ? '單據已刪除 ✓（別筆紀錄還用到這個檔案，雲端硬碟的檔案留著）' : '單據已刪除 ✓', 'success'); return; }
+  // 雲端已經存好、而且雲端資料裡也沒有任何紀錄再用到這個檔案。
+  const cloudDone = () => !OPS_AUTH_ENFORCED || (!opsCloudPendingSync && !!opsCloudBaseSnapshot && !receiptAttachmentInUse(opsCloudBaseSnapshot, att.id));
   const trash = async () => {
+    const start = Date.now();
+    while (!cloudDone() && Date.now() - start < RECEIPT_TRASH_WAIT_MS) await new Promise(r => setTimeout(r, 1000));
+    if (!cloudDone() || localUse()) {
+      showToast(localUse() ? '單據已刪除 ✓（別筆紀錄還用到這個檔案，雲端硬碟的檔案留著）' : '系統裡的單據已刪除，但還沒同步到雲端；雲端硬碟的檔案先留著，沒有移到垃圾桶', 'warning');
+      return;
+    }
     let ok = false, why = '';
     try {
       const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(att.id)}?supportsAllDrives=true&fields=id,trashed`, {
@@ -573,5 +592,6 @@ function receiptDeleteAttachment(collection, id, index) {
     }
     showToast(ok ? '單據已刪除 ✓（雲端硬碟的檔案在垃圾桶，30 天內可還原）' : `系統裡的單據已刪除；雲端硬碟的檔案沒移到垃圾桶（${why}）`, ok ? 'success' : 'warning');
   };
+  // 雲端硬碟授權要在按鍵當下要（不然瀏覽器會擋彈出視窗），所以先要授權，再等雲端存好。
   if (receiptTokenValid()) trash(); else { receiptAfterConnect = trash; receiptConnect(); }
 }

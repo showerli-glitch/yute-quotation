@@ -186,6 +186,39 @@ const shared = await page.evaluate(async id => {
 const f2 = H.state.driveFiles.find(f => f.id === shared.driveId);
 check('同一個檔案還掛在別筆紀錄：這筆移除，雲端硬碟檔案留著，別筆不受影響', !f2?.trashed && shared.otherKeeps === 1 && String(shared.toast).includes('雲端硬碟的檔案留著'), { shared, f2 });
 
+
+// 雲端沒存成：雲端硬碟的檔案先不動；同步恢復後才移到垃圾桶。
+await clearToasts(page);
+const offline = await page.evaluate(id => { const p = PAYABLES.find(p => p.id === id); return { driveId: p.attachments.find(a => a.id)?.id, idx: p.attachments.findIndex(a => a.id) }; }, pid);
+H.state.snapshotFail = true;
+await page.evaluate(({ id, idx }) => receiptDeleteAttachment('PAYABLES', id, idx), { id: pid, idx: offline.idx });
+await page.waitForTimeout(6000);
+const fOff = H.state.driveFiles.find(f => f.id === offline.driveId);
+const offRow = await page.evaluate(({ id, d }) => !PAYABLES.find(p => p.id === id).attachments.some(a => a.id === d), { id: pid, d: offline.driveId });
+check('刪除時雲端存不進去：系統裡已移除，但雲端硬碟的檔案先不動', offRow && !fOff?.trashed, { offRow, fOff });
+H.state.snapshotFail = false;
+await page.evaluate(() => opsCloudRetrySyncNow());
+await page.waitForFunction(() => (window.__toasts || []).some(t => t.includes('垃圾桶')), null, { timeout: 20000 }).catch(() => {});
+const fOn = H.state.driveFiles.find(f => f.id === offline.driveId);
+const cloudPay = H.state.cloud?.data?.PAYABLES || H.state.cloud?.PAYABLES; const cloudRow = (cloudPay ? Object.values(cloudPay) : []).find(p => p && p.id === pid);
+check('同步恢復、雲端確定存好後：雲端硬碟的檔案才移到垃圾桶', fOn?.trashed === true && cloudRow && !(cloudRow.attachments ? Object.values(cloudRow.attachments) : []).some(a => a && a.id === offline.driveId), { fOn, hasCloudRow: !!cloudRow });
+
+// 「設定附件連結」視窗：刪掉發票連結指向的單據後，欄位跟著換掉，按儲存不會寫回舊網址。
+const linkModal = await page.evaluate(async id => {
+  closeModal('modal-attachments');
+  const p = PAYABLES.find(p => p.id === id);
+  p.attachments.push({ id: '', name: '連結A', url: 'https://example.com/a', at: '', by: '' }, { id: '', name: '連結B', url: 'https://example.com/b', at: '', by: '' });
+  p.invoiceLink = 'https://example.com/a';
+  openLinks(id);
+  const idx = p.attachments.findIndex(a => a.url === 'https://example.com/a');
+  [...document.querySelectorAll('#link-atts .rc-att-delete')][idx].click();
+  await new Promise(r => setTimeout(r, 300));
+  const field = document.getElementById('link-invoice').value;
+  saveLinks();
+  return { field, saved: PAYABLES.find(p => p.id === id).invoiceLink };
+}, pid);
+check('「設定附件連結」刪掉發票連結指向的單據：欄位改成下一個單據，按儲存不會寫回舊網址', linkModal.field !== 'https://example.com/a' && linkModal.saved !== 'https://example.com/a', linkModal);
+
 await page.evaluate(() => closeModal('modal-attachments'));
 await ctx.close();
 
